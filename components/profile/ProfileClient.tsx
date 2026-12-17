@@ -1,0 +1,279 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { DishCard } from '@/components/dish/DishCard';
+import { RestaurantCard } from '@/components/restaurant/RestaurantCard';
+import { ReviewCard } from '@/components/reviews/ReviewCard';
+import { Avatar } from '@/components/ui/Avatar';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Icon } from '@/components/ui/Icon';
+import { Photo } from '@/components/ui/Photo';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Toggle } from '@/components/ui/Toggle';
+import { cn } from '@/lib/cn';
+import { CURRENT_USER_ID } from '@/lib/data/seed';
+import { formatCount, timeAgo } from '@/lib/format';
+import { useAppStore } from '@/lib/store';
+import type { City, Dish, Post, Restaurant, Review, User } from '@/lib/types';
+
+type Tab = 'reviews' | 'photos' | 'following' | 'saved' | 'settings';
+
+export function ProfileClient({
+  me,
+  seedReviews,
+  posts,
+  restaurants,
+  dishes,
+  users,
+  cities,
+  initialTab,
+}: {
+  me: User;
+  seedReviews: Review[];
+  posts: Post[];
+  restaurants: Restaurant[];
+  dishes: Dish[];
+  users: User[];
+  cities: City[];
+  initialTab: Tab;
+}) {
+  const { state } = useAppStore();
+  const [tab, setTab] = useState<Tab>(initialTab);
+
+  const restaurantsById = useMemo(() => new Map(restaurants.map((r) => [r.id, r])), [restaurants]);
+  const dishesById = useMemo(() => new Map(dishes.map((d) => [d.id, d])), [dishes]);
+  const usersById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+
+  const myReviews = [...state.userReviews, ...seedReviews];
+  const myPosts = posts.filter((p) => p.authorId === CURRENT_USER_ID);
+  const photos = [...myPosts.map((p) => p.image), ...seedReviews.flatMap((r) => r.photos)].slice(0, 12);
+
+  const followingCount = state.followingUsers.length + state.followingRestaurants.length;
+  const followingUsers = users.filter((u) => state.followingUsers.includes(u.id));
+  const followingRestaurants = restaurants.filter((r) => state.followingRestaurants.includes(r.id));
+  const savedRestaurants = restaurants.filter((r) => state.savedRestaurants.includes(r.id));
+  const savedDishes = dishes.filter((d) => state.savedDishes.includes(d.id));
+
+  const reviewCount = me.reviewCount + state.userReviews.length;
+
+  return (
+    <div className="flex flex-col gap-10">
+      <section className="flex flex-col gap-6 md:flex-row md:items-center md:gap-10">
+        <Avatar name={me.name} hue={me.hue} size={96} className="shadow-soft" />
+        <div className="flex flex-1 flex-col gap-3">
+          <div>
+            <h1 className="font-serif text-3xl md:text-4xl">{me.name}</h1>
+            <p className="text-sm text-muted">@{me.handle} · {me.city}</p>
+          </div>
+          <p className="max-w-lg text-[15px] text-ink/85">{me.bio}</p>
+        </div>
+        <Button variant="outline" onClick={() => setTab('settings')} className="self-start md:self-center">
+          Edit profile
+        </Button>
+      </section>
+
+      <section className="grid grid-cols-4 divide-x divide-ink/10 rounded-3xl bg-card py-5" aria-label="Profile statistics">
+        <Stat label="Reviews" value={reviewCount} />
+        <Stat label="Photos" value={me.photoCount} />
+        <Stat label="Followers" value={me.followerCount} />
+        <Stat label="Following" value={followingCount} />
+      </section>
+
+      <SegmentedControl
+        label="Profile sections"
+        value={tab}
+        onChange={setTab}
+        className="flex w-full overflow-x-auto scrollbar-none md:inline-flex md:w-auto"
+        options={[
+          { value: 'reviews', label: `Reviews · ${myReviews.length}` },
+          { value: 'photos', label: 'Photos' },
+          { value: 'following', label: 'Following' },
+          { value: 'saved', label: 'Saved' },
+          { value: 'settings', label: 'Settings' },
+        ]}
+      />
+
+      {tab === 'reviews' && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {myReviews.length === 0 && <EmptyState title="No reviews yet" body="Rate a dish or restaurant to start your food diary." />}
+          {myReviews.map((r) => {
+            const name = r.target.type === 'restaurant' ? restaurantsById.get(r.target.id)?.name : dishesById.get(r.target.id)?.name;
+            return <ReviewCard key={r.id} review={r} author={me} targetName={name} />;
+          })}
+        </div>
+      )}
+
+      {tab === 'photos' && (
+        photos.length === 0 ? (
+          <EmptyState title="No photos yet" body="Share a dish from your visit to build your photo journal." />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {photos.map((src, i) => (
+              <Photo key={i} src={src} alt="Your photo" aspect="aspect-square" className="rounded-2xl" />
+            ))}
+          </div>
+        )
+      )}
+
+      {tab === 'following' && (
+        <div className="grid gap-10 lg:grid-cols-2">
+          <section className="flex flex-col gap-4">
+            <h2 className="font-serif text-2xl">Restaurants</h2>
+            {followingRestaurants.length === 0 && <p className="text-sm text-muted">You’re not following any restaurants yet.</p>}
+            {followingRestaurants.map((r) => (
+              <Link key={r.id} href={`/restaurant/${r.slug}`} className="flex items-center gap-4 rounded-2xl bg-card p-3 pr-5 hover:bg-card/70">
+                <Photo src={r.cover} alt="" aspect="aspect-square" className="h-14 w-14 rounded-xl" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{r.name}</p>
+                  <p className="text-xs text-muted">{r.cuisine} · {formatCount(r.followerCount)} followers</p>
+                </div>
+                <Icon name="chevron" size={18} className="text-muted" />
+              </Link>
+            ))}
+          </section>
+          <section className="flex flex-col gap-4">
+            <h2 className="font-serif text-2xl">People</h2>
+            {followingUsers.length === 0 && <p className="text-sm text-muted">Find food people in Search.</p>}
+            {followingUsers.map((u) => (
+              <div key={u.id} className="flex items-center gap-4 rounded-2xl bg-card p-4">
+                <Avatar name={u.name} hue={u.hue} size={44} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{u.name}</p>
+                  <p className="text-xs text-muted">@{u.handle} · {u.city} · {u.reviewCount} reviews</p>
+                </div>
+                <FollowUserButton userId={u.id} />
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
+
+      {tab === 'saved' && (
+        <div className="flex flex-col gap-10">
+          <section className="flex flex-col gap-4">
+            <h2 className="font-serif text-2xl">Saved restaurants</h2>
+            {savedRestaurants.length === 0 ? (
+              <EmptyState title="Nothing saved" body="Tap the bookmark on any restaurant to keep it here." />
+            ) : (
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {savedRestaurants.map((r) => (
+                  <RestaurantCard key={r.id} restaurant={r} cityName={cities.find((c) => c.slug === r.citySlug)?.name} compact />
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="flex flex-col gap-4">
+            <h2 className="font-serif text-2xl">Saved dishes</h2>
+            {savedDishes.length === 0 ? (
+              <EmptyState title="No dishes saved" body="Heart a dish to remember what to order next time." />
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {savedDishes.map((d) => (
+                  <DishCard key={d.id} dish={d} restaurantName={restaurantsById.get(d.restaurantId)?.name ?? ''} layout="row" />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'settings' && <SettingsPanel cities={cities} />}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex flex-col items-center gap-1 text-center">
+      <span className="font-serif text-2xl">{formatCount(value)}</span>
+      <span className="text-[11px] uppercase tracking-[0.16em] text-muted">{label}</span>
+    </div>
+  );
+}
+
+function FollowUserButton({ userId }: { userId: string }) {
+  const { state, toggleFollowUser, toast } = useAppStore();
+  const following = state.followingUsers.includes(userId);
+  return (
+    <Button
+      size="sm"
+      variant={following ? 'soft' : 'primary'}
+      aria-pressed={following}
+      onClick={() => {
+        toggleFollowUser(userId);
+        toast(following ? 'Unfollowed' : 'Following');
+      }}
+    >
+      {following ? 'Following' : 'Follow'}
+    </Button>
+  );
+}
+
+function SettingsPanel({ cities }: { cities: City[] }) {
+  const { state, setCity, setSetting, toast } = useAppStore();
+  const rows: { key: 'notifications' | 'shareLocation' | 'compactCards'; label: string; hint: string }[] = [
+    { key: 'notifications', label: 'Notifications', hint: 'New posts from places you follow, reward updates.' },
+    { key: 'shareLocation', label: 'Share location', hint: 'Use your position to pick the nearest city.' },
+    { key: 'compactCards', label: 'Compact cards', hint: 'Show more restaurants per screen.' },
+  ];
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <section className="flex flex-col gap-1 rounded-3xl bg-card p-5 md:p-6">
+        <h2 className="mb-3 font-serif text-xl">Preferences</h2>
+        {rows.map((row) => (
+          <div key={row.key} className="flex items-center justify-between gap-6 border-b border-ink/10 py-4 last:border-0">
+            <div>
+              <p className="text-sm font-medium">{row.label}</p>
+              <p className="text-xs text-muted">{row.hint}</p>
+            </div>
+            <Toggle checked={state.settings[row.key]} onChange={(v) => setSetting(row.key, v)} label={row.label} />
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-6 border-t border-ink/10 pt-4">
+          <div>
+            <p className="text-sm font-medium">Default city</p>
+            <p className="text-xs text-muted">Used on Discover and Search.</p>
+          </div>
+          <select
+            aria-label="Default city"
+            value={state.citySlug}
+            onChange={(e) => {
+              setCity(e.target.value);
+              toast('City updated');
+            }}
+            className="h-10 rounded-full border border-ink/15 bg-canvas px-4 text-sm"
+          >
+            {cities.map((c) => (
+              <option key={c.slug} value={c.slug}>{c.name}</option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4 rounded-3xl bg-card p-5 md:p-6">
+        <h2 className="font-serif text-xl">Account</h2>
+        <p className="text-sm text-muted">
+          Demo mode. Your activity is stored in this browser only. Sign-in and cloud sync arrive with Supabase Auth.
+        </p>
+        <div className="mt-auto flex flex-wrap gap-2 pt-4">
+          <Button
+            variant="outline"
+            onClick={() => {
+              window.localStorage.removeItem('resto:state:v1');
+              window.location.reload();
+            }}
+          >
+            Reset demo data
+          </Button>
+          <Button variant="ghost" disabled>
+            <Icon name="lock" size={16} /> Sign out
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
