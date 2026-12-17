@@ -16,12 +16,18 @@ export function RestaurantCard({
   cityName,
   compact = false,
   distanceKm,
+  responsive = false,
+  selected = false,
 }: {
   restaurant: Restaurant;
   cityName?: string;
   compact?: boolean;
   /** Real distance from the user's location. Omit when unknown; never estimate. */
   distanceKm?: number | null;
+  /** Row layout on phones, stacked card from md up. One markup, no duplicate DOM. */
+  responsive?: boolean;
+  /** Highlighted when its map pin is selected, or when the user is hovering its pin. */
+  selected?: boolean;
 }) {
   const { state, toggleSavedRestaurant } = useAppStore();
   // Ratings include reviews posted this session. Computed here so every card agrees.
@@ -32,9 +38,20 @@ export function RestaurantCard({
   useEffect(() => setOpen(isOpenNow(restaurant)), [restaurant]);
 
   return (
-    <article className="group relative flex flex-col overflow-hidden rounded-3xl bg-card shadow-soft transition-transform duration-300 hover:-translate-y-0.5">
-      <Link href={`/restaurant/${restaurant.slug}`} className="block">
-        <Photo src={restaurant.cover} alt={`${restaurant.name} interior`} aspect={compact ? 'aspect-[16/10]' : 'aspect-[4/3]'} />
+    <article
+      className={cn(
+        'group relative flex overflow-hidden rounded-3xl bg-card shadow-soft transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5',
+        responsive ? 'flex-row md:flex-col' : 'flex-col',
+        selected && 'ring-2 ring-accent ring-offset-2 ring-offset-canvas',
+      )}
+    >
+      <Link href={`/restaurant/${restaurant.slug}`} className={cn('block', responsive && 'w-28 shrink-0 md:w-full')}>
+        <Photo
+          src={restaurant.cover}
+          alt={`${restaurant.name} interior`}
+          aspect={responsive ? 'md:aspect-[4/3]' : compact ? 'aspect-[16/10]' : 'aspect-[4/3]'}
+          className={responsive ? 'h-full w-full md:h-auto' : undefined}
+        />
       </Link>
       <button
         type="button"
@@ -56,19 +73,19 @@ export function RestaurantCard({
         </span>
       )}
 
-      <div className="flex flex-1 flex-col gap-3 p-5">
+      <div className={cn('flex flex-1 flex-col gap-3 p-5', responsive && 'min-w-0 py-4 pl-4 pr-12 md:py-5 md:pl-5 md:pr-5')}>
         <div>
           <p className="text-[11px] uppercase tracking-[0.18em] text-muted">
             {restaurant.cuisine}
             {cityName ? ` · ${cityName}` : ''}
             {distanceKm != null ? ` · ${formatDistance(distanceKm)} away` : ''}
           </p>
-          <Link href={`/restaurant/${restaurant.slug}`} className="mt-1 block font-serif text-xl leading-snug text-ink hover:text-accentText">
+          <Link href={`/restaurant/${restaurant.slug}`} className={cn('mt-1 block font-serif leading-snug text-ink hover:text-accentText', responsive ? 'text-lg md:text-xl' : 'text-xl')}>
             {restaurant.name}
           </Link>
-          {!compact && <p className="mt-1 line-clamp-2 text-sm text-muted">{restaurant.tagline}</p>}
+          {!compact && <p className={cn('mt-1 line-clamp-2 text-sm text-muted', responsive && 'hidden md:block')}>{restaurant.tagline}</p>}
         </div>
-        <div className="mt-auto flex items-center justify-between border-t border-ink/10 pt-3">
+        <div className={cn('mt-auto flex items-center justify-between border-t border-ink/10 pt-3', responsive && 'flex-wrap gap-x-3 gap-y-1')}>
           <Stars value={shown.rating} />
           <span className="text-xs text-muted">
             {formatCount(shown.reviewCount)} reviews · <span className="text-ink">{priceLabel(restaurant.priceLevel)}</span>

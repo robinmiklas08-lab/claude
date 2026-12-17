@@ -1,27 +1,27 @@
 'use client';
 
-import { SectionHeader } from '@/components/ui/SectionHeader';
 import { useLocationView } from './useLocationView';
 
-/** Section heading that reflects how the city was chosen (location, manual, or unknown). */
-export function ResultsHeading() {
+/** Compact heading that reflects how the city was chosen. */
+export function ResultsHeading({ mode }: { mode: 'restaurants' | 'dishes' }) {
   const v = useLocationView();
   const city = v.selectedCity.name;
+  const noun = mode === 'dishes' ? 'Dishes' : 'Restaurants';
 
   let eyebrow = 'Explore';
-  let title = `Restaurants in ${city}`;
-  let description = 'Ranked by rating and review volume. Switch to map view to see where they are.';
-
+  let title = `${noun} in ${city}`;
   if (v.cityFromLocation) {
     eyebrow = 'Near you';
-    title = `Restaurants near you in ${city}`;
-    description = 'Based on your location. Choose “Nearest to me” to sort by distance.';
-  } else if (v.state.locationStatus === 'granted' && v.state.citySource === 'manual') {
-    description = 'Your chosen city. Your location still powers “Nearest to me”.';
+    title = `${noun} near you in ${city}`;
   } else if (v.outOfArea) {
     eyebrow = 'Outside our cities';
-    description = `Showing ${city}. Pick a city below to explore another area.`;
+    title = `${noun} in ${city}`;
   }
 
-  return <SectionHeader eyebrow={eyebrow} title={title} description={description} level="h2" />;
+  return (
+    <div>
+      <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-accentText">{eyebrow}</p>
+      <h2 className="mt-1 font-serif text-2xl leading-tight md:text-3xl">{title}</h2>
+    </div>
+  );
 }

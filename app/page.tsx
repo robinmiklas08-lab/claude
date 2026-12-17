@@ -1,7 +1,6 @@
 import { DiscoveryBrowser } from '@/components/discover/DiscoveryBrowser';
-import { LocationBanner } from '@/components/discover/LocationBanner';
+import { LocationBar } from '@/components/discover/LocationBar';
 import { LocationDetector } from '@/components/discover/LocationDetector';
-import { ResultsHeading } from '@/components/discover/ResultsHeading';
 import { loadBrowserData } from '@/lib/browser-data';
 import { repo } from '@/lib/repository';
 
@@ -9,26 +8,19 @@ export default async function DiscoverPage() {
   const [data, cities] = await Promise.all([loadBrowserData(), repo.listCities()]);
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-6 md:gap-8">
       <LocationDetector mode="discover" />
-      <section className="grid gap-6 md:grid-cols-[1.2fr_1fr] md:items-end">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.24em] text-accentText">Discover</p>
-          <h1 className="mt-3 font-serif text-4xl leading-[1.05] md:text-6xl">
-            Find the table <em className="text-accentText">worth</em> the trip.
-          </h1>
-          <p className="mt-4 max-w-lg text-muted md:text-lg">
-            Ratings you can trust, menus you can read before you go, and the single dish every place is known for.
-          </p>
-        </div>
-      </section>
+      <header className="hidden md:block">
+        <p className="text-[11px] uppercase tracking-[0.24em] text-accentText">Discover</p>
+        <h1 className="mt-2 font-serif text-3xl leading-[1.08] md:text-5xl">
+          Find the table <em className="text-accentText">worth</em> the trip.
+        </h1>
+        <p className="mt-3 hidden max-w-lg text-muted md:block md:text-lg">
+          Ratings you can trust, menus you can read before you go, and the single dish every place is known for.
+        </p>
+      </header>
 
-      <LocationBanner cities={cities} />
-
-      <section className="flex flex-col gap-6">
-        <ResultsHeading />
-        <DiscoveryBrowser data={data} variant="discover" />
-      </section>
+      <DiscoveryBrowser data={data} variant="discover" locationSlot={<LocationBar cities={cities} />} />
     </div>
   );
 }

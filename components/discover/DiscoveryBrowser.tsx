@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DishCard } from '@/components/dish/DishCard';
 import { RestaurantCard } from '@/components/restaurant/RestaurantCard';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -11,8 +11,9 @@ import { DEFAULT_FILTERS, filterDishes, filterRestaurants, type DiscoveryFilters
 import { distanceKm as haversineKm } from '@/lib/geo';
 import type { City, Dish, Restaurant } from '@/lib/types';
 import { useAppStore, useRatingOverlay } from '@/lib/store';
-import { FilterBar } from './FilterBar';
+import { FilterBar, clearFilterGroups } from './FilterBar';
 import { MapView } from './MapView';
+import { ResultsHeading } from './ResultsHeading';
 
 type Mode = 'restaurants' | 'dishes';
 type View = 'list' | 'map';
@@ -27,27 +28,34 @@ export interface BrowserData {
 
 /**
  * Shared browsing engine for Discover and Search.
- * Filters, sorting and the list/map toggle all live here.
+ * Search, mode, location, filters, list/map and the selection shared between pins and cards.
  */
 export function DiscoveryBrowser({
   data,
   variant,
   initialQuery = '',
   initialMode = 'restaurants',
+  locationSlot,
 }: {
   data: BrowserData;
   variant: 'discover' | 'search';
   initialQuery?: string;
   initialMode?: Mode;
+  /** Discover passes its compact location bar here, under the mode switch. */
+  locationSlot?: ReactNode;
 }) {
   const { state } = useAppStore();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [view, setView] = useState<View>('list');
   const [filters, setFilters] = useState<DiscoveryFilters>({ ...DEFAULT_FILTERS, query: initialQuery });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Scroll the card rail only when a pin was tapped, never while hovering cards.
+  const selectFromPin = useRef(false);
+  const railRef = useRef<HTMLDivElement>(null);
 
   const city = data.cities.find((c) => c.slug === state.citySlug) ?? data.cities[0];
   const coords = state.userCoords;
-  const nearbyAvailable = coords !== null;
+  const locationKnown = coords !== null;
   // Search never prompts for location. When sharing is on but no location is known, say why.
   const locationHint =
     variant === 'search' && state.settings.locationSharing && !coords
@@ -63,29 +71,36 @@ export function DiscoveryBrowser({
     () => (r) => (coords ? haversineKm(coords.lat, coords.lng, r.lat, r.lng) : null),
     [coords],
   );
-  // If "Nearest" was selected but location is lost, fall back to Recommended without changing the saved choice.
-  const effectiveFilters: DiscoveryFilters =
-    filters.sort === 'nearby' && !nearbyAvailable ? { ...filters, sort: 'recommended' } : filters;
+  // If "Nearest" or a distance cap was chosen but location is lost, ignore them without changing the saved choice.
+  const effectiveFilters: DiscoveryFilters = {
+    ...filters,
+    sort: filters.sort === 'nearby' && !locationKnown ? 'recommended' : filters.sort,
+    maxKm: locationKnown ? filters.maxKm : null,
+  };
 
   // Rated copies drive filtering and sorting, so minimum rating and "Highest rated" use live averages.
   const rate = useRatingOverlay();
   const ratedRestaurants = useMemo(() => data.restaurants.map((r) => rate.restaurant(r)), [data.restaurants, rate]);
   const ratedDishes = useMemo(() => data.dishes.map((d) => rate.dish(d)), [data.dishes, rate]);
 
-  const cityRestaurants = useMemo(
-    () => ratedRestaurants.filter((r) => r.citySlug === city.slug),
-    [ratedRestaurants, city.slug],
-  );
+  const cityRestaurants = useMemo(() => ratedRestaurants.filter((r) => r.citySlug === city.slug), [ratedRestaurants, city.slug]);
   const cuisines = useMemo(() => Array.from(new Set(cityRestaurants.map((r) => r.cuisine))).sort(), [cityRestaurants]);
   const restaurantsById = useMemo(() => new Map(ratedRestaurants.map((r) => [r.id, r])), [ratedRestaurants]);
   // Cards receive RAW records and apply the overlay themselves, so each average is applied exactly once.
   const rawRestaurantsById = useMemo(() => new Map(data.restaurants.map((r) => [r.id, r])), [data.restaurants]);
   const rawDishesById = useMemo(() => new Map(data.dishes.map((d) => [d.id, d])), [data.dishes]);
 
+  // Pins show everything that matches, so areas outside the map box stay visible (muted).
+  const pinRestaurants = useMemo(
+    () => filterRestaurants(cityRestaurants, { ...effectiveFilters, area: null }, distanceOf),
+    [cityRestaurants, effectiveFilters, distanceOf],
+  );
+  // The list also applies the map area, so "Search this area" narrows the results.
   const restaurantResults = useMemo(
     () => filterRestaurants(cityRestaurants, effectiveFilters, distanceOf),
     [cityRestaurants, effectiveFilters, distanceOf],
   );
+  const inListIds = useMemo(() => new Set(restaurantResults.map((r) => r.id)), [restaurantResults]);
 
   const allowedIds = useMemo(() => new Set(cityRestaurants.map((r) => r.id)), [cityRestaurants]);
   const dishResults = useMemo(
@@ -95,23 +110,58 @@ export function DiscoveryBrowser({
 
   const count = mode === 'restaurants' ? restaurantResults.length : dishResults.length;
 
-  return (
-    <div className="flex flex-col gap-6">
-      {variant === 'search' && (
-        <label className="relative block">
-          <span className="sr-only">Search restaurants or dishes</span>
-          <Icon name="search" size={20} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-muted" />
-          <input
-            type="search"
-            value={filters.query}
-            onChange={(e) => setFilters({ ...filters, query: e.target.value })}
-            placeholder={mode === 'dishes' ? 'Try “cardamom bun” or “ramen”' : 'Try “Nordic” or “late night”'}
-            className="h-16 w-full rounded-full border border-ink/10 bg-card pl-14 pr-6 font-serif text-xl text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
-          />
-        </label>
-      )}
+  // Keep the rail in step with the map: a tapped pin brings its card into view.
+  useEffect(() => {
+    if (view !== 'map' || !selectedId || !selectFromPin.current) return;
+    const rail = railRef.current;
+    const el = rail?.querySelector<HTMLElement>(`[data-card="${selectedId}"]`);
+    if (!rail || !el) return;
+    const horizontal = getComputedStyle(rail).flexDirection === 'row';
+    if (horizontal) rail.scrollTo({ left: el.offsetLeft - rail.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' });
+    else rail.scrollTo({ top: el.offsetTop - rail.clientHeight / 2 + el.clientHeight / 2, behavior: 'smooth' });
+  }, [selectedId, view]);
 
-      <div className="flex flex-wrap items-center justify-between gap-4">
+  const pickPin = (id: string | null) => {
+    selectFromPin.current = true;
+    setSelectedId(id);
+  };
+  const hoverCard = (id: string) => {
+    selectFromPin.current = false;
+    setSelectedId(id);
+  };
+  const resetAll = () => setFilters(clearFilterGroups(filters));
+
+  const searchInput = (
+    <label className="relative block">
+      <span className="sr-only">Search {mode === 'dishes' ? 'dishes' : 'restaurants'}</span>
+      <Icon name="search" size={variant === 'search' ? 20 : 18} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-muted" />
+      <input
+        id={variant === 'discover' ? 'discover-search' : undefined}
+        type="search"
+        value={filters.query}
+        onChange={(e) => setFilters({ ...filters, query: e.target.value })}
+        placeholder={
+          variant === 'search'
+            ? mode === 'dishes'
+              ? 'Try “cardamom bun” or “ramen”'
+              : 'Try “Nordic” or “late night”'
+            : mode === 'dishes'
+              ? `Search dishes in ${city.name}`
+              : `Search restaurants in ${city.name}`
+        }
+        className={cn(
+          'w-full rounded-full border border-ink/10 bg-card pl-12 pr-5 text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15',
+          variant === 'search' ? 'h-16 pl-14 pr-6 font-serif text-xl' : 'h-12 text-[15px] md:h-14',
+        )}
+      />
+    </label>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {searchInput}
+
+      <div className="flex items-center justify-between gap-3">
         <SegmentedControl
           label="Search type"
           value={mode}
@@ -122,27 +172,18 @@ export function DiscoveryBrowser({
           ]}
         />
         {mode === 'restaurants' && (
-          <div className="inline-flex rounded-full bg-card p-1" role="group" aria-label="Layout">
+          <div className="inline-flex shrink-0 rounded-full bg-card p-1" role="group" aria-label="Layout">
             <IconToggle active={view === 'list'} label="List view" onClick={() => setView('list')} icon="list" />
             <IconToggle active={view === 'map'} label="Map view" onClick={() => setView('map')} icon="map" />
           </div>
         )}
       </div>
 
+      {locationSlot}
+
       {variant === 'discover' && (
-        <div className="relative">
-          <Icon name="search" size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
-          <label htmlFor="discover-search" className="sr-only">
-            Search {mode}
-          </label>
-          <input
-            id="discover-search"
-            type="search"
-            value={filters.query}
-            onChange={(e) => setFilters({ ...filters, query: e.target.value })}
-            placeholder={mode === 'dishes' ? `Search dishes in ${city.name}` : `Search restaurants in ${city.name}`}
-            className="h-12 w-full rounded-full border border-ink/10 bg-card pl-11 pr-5 text-sm placeholder:text-muted focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
-          />
+        <div className="hidden md:block">
+          <ResultsHeading mode={mode} />
         </div>
       )}
 
@@ -152,37 +193,92 @@ export function DiscoveryBrowser({
         </p>
       )}
 
-      <FilterBar filters={filters} onChange={setFilters} cuisines={cuisines} resultCount={count} nearbyAvailable={nearbyAvailable} />
+      <FilterBar
+        filters={filters}
+        onChange={setFilters}
+        mode={mode}
+        cuisines={cuisines}
+        resultCount={count}
+        locationKnown={locationKnown}
+        sharingOn={state.settings.locationSharing}
+      />
 
       {mode === 'restaurants' && view === 'map' && (
-        restaurantResults.length ? (
-          <MapView city={city} restaurants={restaurantResults} />
-        ) : (
-          <EmptyState title="Nothing matches" body="Try clearing a filter or widening the rating." />
-        )
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:items-start md:gap-5">
+          <MapView
+            city={city}
+            restaurants={pinRestaurants}
+            inListIds={inListIds}
+            selectedId={selectedId}
+            onSelect={pickPin}
+            onSearchArea={(area) => setFilters({ ...filters, area })}
+          />
+          {restaurantResults.length ? (
+            <div
+              ref={railRef}
+              className="relative -mx-5 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 scrollbar-none md:mx-0 md:max-h-[560px] md:flex-col md:overflow-y-auto md:overflow-x-visible md:px-0 md:pb-0 md:pr-1"
+              aria-label="Places on the map"
+            >
+              {restaurantResults.map((r) => (
+                <div
+                  key={r.id}
+                  data-card={r.id}
+                  onMouseEnter={() => hoverCard(r.id)}
+                  onFocus={() => hoverCard(r.id)}
+                  className="w-[17rem] shrink-0 snap-start md:w-auto"
+                >
+                  <RestaurantCard
+                    restaurant={rawRestaurantsById.get(r.id) ?? r}
+                    cityName={data.cityNames[r.citySlug]}
+                    distanceKm={distanceOf(r)}
+                    compact
+                    selected={r.id === selectedId}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="Nothing in this area" body="Zoom out or clear the map area to see more places." action={<ResetButton onReset={resetAll} />} />
+          )}
+        </div>
       )}
 
-      {mode === 'restaurants' && view === 'list' && (
-        restaurantResults.length ? (
-          <div className={cn('grid gap-5 sm:grid-cols-2 xl:grid-cols-3')}>
+      {mode === 'restaurants' && view === 'list' &&
+        (restaurantResults.length ? (
+          <div className="grid gap-3 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
             {restaurantResults.map((r) => (
-              <RestaurantCard key={r.id} restaurant={rawRestaurantsById.get(r.id) ?? r} cityName={data.cityNames[r.citySlug]} distanceKm={distanceOf(r)} />
+              <div key={r.id} data-card={r.id} onMouseEnter={() => hoverCard(r.id)} onFocus={() => hoverCard(r.id)}>
+                <RestaurantCard
+                  restaurant={rawRestaurantsById.get(r.id) ?? r}
+                  cityName={data.cityNames[r.citySlug]}
+                  distanceKm={distanceOf(r)}
+                  responsive
+                  selected={r.id === selectedId}
+                />
+              </div>
             ))}
           </div>
         ) : (
-          <EmptyState title="No restaurants found" body="Adjust the filters, or try another cuisine." action={<ResetButton onReset={() => setFilters({ ...DEFAULT_FILTERS })} />} />
-        )
-      )}
+          <EmptyState title="No restaurants found" body="Adjust the filters, or try another cuisine." action={<ResetButton onReset={resetAll} />} />
+        ))}
 
       {mode === 'dishes' &&
         (dishResults.length ? (
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 xl:grid-cols-4">
-            {dishResults.map((d) => (
-              <DishCard key={d.id} dish={rawDishesById.get(d.id) ?? d} restaurantName={data.restaurantNames[d.restaurantId] ?? ''} distanceKm={restaurantsById.get(d.restaurantId) ? distanceOf(restaurantsById.get(d.restaurantId)!) : null} />
-            ))}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-6 xl:grid-cols-4">
+            {dishResults.map((d) => {
+              const rest = restaurantsById.get(d.restaurantId);
+              return (
+                <DishCard
+                  key={d.id}
+                  dish={rawDishesById.get(d.id) ?? d}
+                  restaurantName={data.restaurantNames[d.restaurantId] ?? ''}
+                  distanceKm={rest ? distanceOf(rest) : null}
+                />
+              );
+            })}
           </div>
         ) : (
-          <EmptyState title="No dishes match" body="Dish search covers every restaurant in the selected city." action={<ResetButton onReset={() => setFilters({ ...DEFAULT_FILTERS })} />} />
+          <EmptyState title="No dishes match" body="Dish search covers every restaurant in the selected city." action={<ResetButton onReset={resetAll} />} />
         ))}
     </div>
   );
@@ -205,7 +301,7 @@ function IconToggle({ active, label, onClick, icon }: { active: boolean; label: 
 function ResetButton({ onReset }: { onReset: () => void }) {
   return (
     <button type="button" onClick={onReset} className="rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-canvas">
-      Reset filters
+      Clear all filters
     </button>
   );
 }
