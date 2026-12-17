@@ -4,6 +4,10 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { DishCard } from '@/components/dish/DishCard';
 import { ReviewCard } from '@/components/reviews/ReviewCard';
+import { ReviewComposer } from '@/components/reviews/ReviewComposer';
+import { useTargetReviews } from '@/components/reviews/TargetReviews';
+import { useRatingOverlay } from '@/lib/store';
+import { CURRENT_USER_ID } from '@/lib/data/seed';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Photo } from '@/components/ui/Photo';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -32,6 +36,9 @@ export function RestaurantTabs({
 }) {
   const [tab, setTab] = useState<Tab>('menu');
   const [category, setCategory] = useState<MenuCategory | 'All'>('All');
+  const target = { type: 'restaurant' as const, id: restaurant.id };
+  const allReviews = useTargetReviews(reviews, target);
+  const alreadyReviewed = allReviews.some((r) => r.authorId === CURRENT_USER_ID);
 
   const categories = MENU_ORDER.filter((c) => dishes.some((d) => d.category === c));
   const visibleDishes = category === 'All' ? dishes : dishes.filter((d) => d.category === category);
@@ -45,7 +52,7 @@ export function RestaurantTabs({
         options={[
           { value: 'menu', label: `Menu · ${dishes.length}` },
           { value: 'posts', label: `Posts · ${posts.length}` },
-          { value: 'reviews', label: `Reviews · ${reviews.length}` },
+          { value: 'reviews', label: `Reviews · ${allReviews.length}` },
         ]}
       />
 
@@ -99,40 +106,44 @@ export function RestaurantTabs({
         )
       )}
 
-      {tab === 'reviews' && <ReviewsPanel reviews={reviews} users={users} restaurant={restaurant} />}
+      {tab === 'reviews' && <ReviewsPanel reviews={reviews} users={users} restaurant={restaurant} alreadyReviewed={alreadyReviewed} />}
     </div>
   );
 }
 
-function ReviewsPanel({ reviews, users, restaurant }: { reviews: Review[]; users: Record<string, User>; restaurant: Restaurant }) {
-  const { state } = useAppStore();
-  const mine = state.userReviews.filter((r) => r.target.type === 'restaurant' && r.target.id === restaurant.id);
-  const all = [...mine, ...reviews];
+function ReviewsPanel({ reviews, users, restaurant, alreadyReviewed }: { reviews: Review[]; users: Record<string, User>; restaurant: Restaurant; alreadyReviewed: boolean }) {
+  const all = useTargetReviews(reviews, { type: 'restaurant', id: restaurant.id });
+  const shown = useRatingOverlay().restaurant(restaurant);
   const breakdown = [5, 4, 3, 2, 1].map((s) => ({ s, n: all.filter((r) => Math.round(r.rating) === s).length }));
   const total = Math.max(1, all.length);
 
   return (
-    <div className="grid gap-8 md:grid-cols-[280px_1fr]">
-      <aside className="flex flex-col gap-4 rounded-3xl bg-card p-6 md:sticky md:top-28 md:self-start">
-        <p className="font-serif text-5xl">{restaurant.rating.toFixed(1)}</p>
-        <Stars value={restaurant.rating} />
-        <p className="text-xs text-muted">{formatCount(restaurant.reviewCount)} reviews on RESTO</p>
-        <ul className="mt-2 flex flex-col gap-1.5">
-          {breakdown.map(({ s, n }) => (
-            <li key={s} className="flex items-center gap-3 text-xs">
-              <span className="w-3 text-muted">{s}</span>
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas">
-                <span className="block h-full rounded-full bg-accent" style={{ width: `${(n / total) * 100}%` }} />
-              </span>
-              <span className="w-6 text-right text-muted">{n}</span>
-            </li>
-          ))}
-        </ul>
+    <div className="grid gap-8 md:grid-cols-[300px_1fr]">
+      <aside className="flex flex-col gap-6 md:sticky md:top-28 md:self-start">
+        <div className="flex flex-col gap-4 rounded-3xl bg-card p-6">
+          <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Restaurant rating</p>
+          <p className="font-serif text-5xl">{shown.rating.toFixed(1)}</p>
+          <Stars value={shown.rating} />
+          <p className="text-xs text-muted">{formatCount(shown.reviewCount)} reviews on RESTO</p>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {breakdown.map(({ s, n }) => (
+              <li key={s} className="flex items-center gap-3 text-xs">
+                <span className="w-3 text-muted">{s}</span>
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas">
+                  <span className="block h-full rounded-full bg-accent" style={{ width: `${(n / total) * 100}%` }} />
+                </span>
+                <span className="w-6 text-right text-muted">{n}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-muted">Shown breakdown covers reviews loaded in this demo.</p>
+        </div>
+        <ReviewComposer target={{ type: 'restaurant', id: restaurant.id }} targetName={restaurant.name} alreadyReviewed={alreadyReviewed} />
       </aside>
       <div className="flex flex-col gap-4">
-        {all.length === 0 && <EmptyState title="No reviews yet" body="Be the first to share how it went." />}
+        {all.length === 0 && <EmptyState title="No reviews yet" body="Be the first to share how the restaurant went." />}
         {all.map((r) => (
-          <ReviewCard key={r.id} review={r} author={users[r.authorId] ?? (r.authorId === 'u-you' ? users['u-you'] : undefined)} />
+          <ReviewCard key={r.id} review={r} author={users[r.authorId]} />
         ))}
       </div>
     </div>

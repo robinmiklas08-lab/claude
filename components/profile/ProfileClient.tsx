@@ -85,7 +85,7 @@ export function ProfileClient({
         label="Profile sections"
         value={tab}
         onChange={setTab}
-        className="flex w-full overflow-x-auto scrollbar-none md:inline-flex md:w-auto"
+        scroll
         options={[
           { value: 'reviews', label: `Reviews · ${myReviews.length}` },
           { value: 'photos', label: 'Photos' },
@@ -213,9 +213,13 @@ function FollowUserButton({ userId }: { userId: string }) {
 
 function SettingsPanel({ cities }: { cities: City[] }) {
   const { state, setCity, setSetting, toast } = useAppStore();
-  const rows: { key: 'notifications' | 'shareLocation' | 'compactCards'; label: string; hint: string }[] = [
+  const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string }[] = [
     { key: 'notifications', label: 'Notifications', hint: 'New posts from places you follow, reward updates.' },
-    { key: 'shareLocation', label: 'Share location', hint: 'Use your position to pick the nearest city.' },
+    {
+      key: 'locationSharing',
+      label: 'Location sharing',
+      hint: 'Lets RESTO use your device location for “Nearest to me”. Turning it off clears your location from this session. Your browser’s permission still applies.',
+    },
     { key: 'compactCards', label: 'Compact cards', hint: 'Show more restaurants per screen.' },
   ];
 

@@ -26,7 +26,7 @@ export function RestaurantActions({ restaurantId, name }: { restaurantId: string
         {following ? 'Following' : 'Follow'}
       </Button>
       <Button variant="outline" onClick={() => { toggleSavedRestaurant(restaurantId); toast(saved ? 'Removed from saved' : 'Saved to your list'); }} aria-pressed={saved}>
-        <Icon name={saved ? 'bookmarkFill' : 'bookmark'} size={16} className={saved ? 'text-accent' : undefined} />
+        <Icon name={saved ? 'bookmarkFill' : 'bookmark'} size={16} className={saved ? 'text-accentText' : undefined} />
         {saved ? 'Saved' : 'Save'}
       </Button>
       <Button variant="ghost" onClick={share} aria-label="Share restaurant">

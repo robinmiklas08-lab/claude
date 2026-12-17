@@ -12,11 +12,13 @@ export function FilterBar({
   onChange,
   cuisines,
   resultCount,
+  nearbyAvailable,
 }: {
   filters: DiscoveryFilters;
   onChange: (next: DiscoveryFilters) => void;
   cuisines: string[];
   resultCount: number;
+  nearbyAvailable: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const activeCount =
@@ -62,8 +64,8 @@ export function FilterBar({
             className="h-10 rounded-full border border-ink/15 bg-canvas px-4 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40"
           >
             {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+              <option key={o.value} value={o.value} disabled={o.needsLocation && !nearbyAvailable}>
+                {o.needsLocation && !nearbyAvailable ? `${o.label} (location needed)` : o.label}
               </option>
             ))}
           </select>

@@ -36,7 +36,7 @@ export function RewardsClient({
       {/* Balance */}
       <section className="grid gap-6 md:grid-cols-[1.3fr_1fr]">
         <div className="relative overflow-hidden rounded-[28px] bg-ink p-7 text-canvas md:p-10">
-          <p className="text-[11px] uppercase tracking-[0.24em] text-accent">RESTO points</p>
+          <p className="text-[11px] uppercase tracking-[0.24em] text-accentText">RESTO points</p>
           <p className="mt-4 font-serif text-6xl md:text-7xl">{state.points.toLocaleString('en-GB')}</p>
           <p className="mt-3 text-sm text-canvas/70">
             Earn by reviewing, checking in and posting photos. Spend at any partner venue.
@@ -139,7 +139,7 @@ function EarnRow({ label, points }: { label: string; points: string }) {
   return (
     <li className="flex items-center justify-between border-b border-ink/10 pb-3 last:border-0 last:pb-0">
       <span>{label}</span>
-      <span className="font-medium text-accent">{points}</span>
+      <span className="font-medium text-accentText">{points}</span>
     </li>
   );
 }
@@ -196,7 +196,7 @@ function WalletButton({ provider, restaurant }: { provider: WalletProvider; rest
       className="flex items-center justify-between rounded-2xl border border-ink/15 bg-canvas px-5 py-4 text-left transition-colors hover:border-ink/40"
     >
       <span className="flex items-center gap-3">
-        <Icon name="gift" size={18} className="text-accent" />
+        <Icon name="gift" size={18} className="text-accentText" />
         <span>
           <span className="block text-sm font-medium">{provider.label}</span>
           <span className="block text-xs text-muted">{restaurant.name} card · demo</span>
@@ -219,7 +219,7 @@ function TransactionList({ transactions, restaurantsById }: { transactions: Rewa
               {t.restaurantId ? ` · ${restaurantsById.get(t.restaurantId)?.name ?? ''}` : ''}
             </p>
           </div>
-          <span className={cn('shrink-0 font-serif text-lg', t.points < 0 ? 'text-muted' : 'text-accent')}>
+          <span className={cn('shrink-0 font-serif text-lg', t.points < 0 ? 'text-muted' : 'text-accentText')}>
             {t.points > 0 ? '+' : ''}
             {t.points}
           </span>

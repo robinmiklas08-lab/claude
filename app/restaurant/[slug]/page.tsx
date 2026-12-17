@@ -2,12 +2,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { RestaurantActions } from '@/components/restaurant/RestaurantActions';
 import { RestaurantHours } from '@/components/restaurant/RestaurantHours';
+import { RestaurantStats } from '@/components/restaurant/RestaurantStats';
 import { RestaurantTabs } from '@/components/restaurant/RestaurantTabs';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
-import { Stars } from '@/components/ui/Stars';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { formatCount, priceLabel } from '@/lib/format';
+import { formatCount } from '@/lib/format';
 import { repo } from '@/lib/repository';
 
 export default async function RestaurantPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -39,18 +39,14 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
         <Photo src={restaurant.cover} alt={`${restaurant.name} dining room`} aspect="aspect-[4/3] lg:aspect-[16/11]" className="rounded-[28px]" priority />
         <div className="flex flex-col gap-6">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.22em] text-accent">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-accentText">
               {restaurant.cuisine} · {city?.name}
             </p>
             <h1 className="mt-3 font-serif text-4xl leading-[1.05] md:text-5xl">{restaurant.name}</h1>
             <p className="mt-3 font-serif text-lg italic text-muted">{restaurant.tagline}</p>
           </div>
 
-          <div className="grid grid-cols-3 divide-x divide-ink/10 rounded-3xl bg-card py-4">
-            <Stat label="Rating"><Stars value={restaurant.rating} size={12} /></Stat>
-            <Stat label="Reviews"><span className="font-serif text-xl">{formatCount(restaurant.reviewCount)}</span></Stat>
-            <Stat label="Price"><span className="font-serif text-xl">{priceLabel(restaurant.priceLevel)}</span></Stat>
-          </div>
+          <RestaurantStats restaurant={restaurant} />
 
           <RestaurantActions restaurantId={restaurant.id} name={restaurant.name} />
 
@@ -75,7 +71,7 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
             <p className="mt-2 font-serif text-lg">
               Collect {restaurant.loyalty.stampsForReward} stamps for {restaurant.loyalty.rewardLabel.toLowerCase()}.
             </p>
-            <Link href="/rewards" className="mt-3 inline-flex items-center gap-2 text-sm text-accent hover:text-ink">
+            <Link href="/rewards" className="mt-3 inline-flex items-center gap-2 text-sm text-accentText hover:text-ink">
               See your card <Icon name="arrow" size={15} />
             </Link>
           </div>
@@ -84,7 +80,7 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
           <div>
             <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Address</p>
             <p className="mt-2 flex items-start gap-2 text-sm">
-              <Icon name="pin" size={16} className="mt-0.5 shrink-0 text-accent" />
+              <Icon name="pin" size={16} className="mt-0.5 shrink-0 text-accentText" />
               {restaurant.address}
             </p>
           </div>
@@ -99,15 +95,6 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
         <SectionHeader eyebrow="Explore" title="Menu, posts & reviews" description="Tap any dish for its full story, customer photos and reviews." />
         <RestaurantTabs restaurant={restaurant} dishes={dishes} posts={posts} reviews={reviews} users={usersById} />
       </section>
-    </div>
-  );
-}
-
-function Stat({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col items-center gap-1.5 px-2 text-center">
-      <span className="text-[10px] uppercase tracking-[0.18em] text-muted">{label}</span>
-      {children}
     </div>
   );
 }

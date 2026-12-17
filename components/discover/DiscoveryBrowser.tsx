@@ -7,9 +7,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
-import { DEFAULT_FILTERS, filterDishes, filterRestaurants, type DiscoveryFilters } from '@/lib/discovery';
+import { DEFAULT_FILTERS, filterDishes, filterRestaurants, type DiscoveryFilters, type DistanceOf } from '@/lib/discovery';
+import { distanceKm as haversineKm } from '@/lib/geo';
 import type { City, Dish, Restaurant } from '@/lib/types';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, useRatingOverlay } from '@/lib/store';
 import { FilterBar } from './FilterBar';
 import { MapView } from './MapView';
 
@@ -45,24 +46,51 @@ export function DiscoveryBrowser({
   const [filters, setFilters] = useState<DiscoveryFilters>({ ...DEFAULT_FILTERS, query: initialQuery });
 
   const city = data.cities.find((c) => c.slug === state.citySlug) ?? data.cities[0];
+  const coords = state.userCoords;
+  const nearbyAvailable = coords !== null;
+  // Search never prompts for location. When sharing is on but no location is known, say why.
+  const locationHint =
+    variant === 'search' && state.settings.locationSharing && !coords
+      ? state.locationStatus === 'denied'
+        ? 'Location is blocked in your browser, so distances aren’t shown.'
+        : state.locationStatus === 'requesting'
+          ? null
+          : 'Allow location on Discover to see how far each place is.'
+      : null;
+
+  // Real distances only: null when the user's location is unknown.
+  const distanceOf: DistanceOf = useMemo(
+    () => (r) => (coords ? haversineKm(coords.lat, coords.lng, r.lat, r.lng) : null),
+    [coords],
+  );
+  // If "Nearest" was selected but location is lost, fall back to Recommended without changing the saved choice.
+  const effectiveFilters: DiscoveryFilters =
+    filters.sort === 'nearby' && !nearbyAvailable ? { ...filters, sort: 'recommended' } : filters;
+
+  // Rated copies drive filtering and sorting, so minimum rating and "Highest rated" use live averages.
+  const rate = useRatingOverlay();
+  const ratedRestaurants = useMemo(() => data.restaurants.map((r) => rate.restaurant(r)), [data.restaurants, rate]);
+  const ratedDishes = useMemo(() => data.dishes.map((d) => rate.dish(d)), [data.dishes, rate]);
 
   const cityRestaurants = useMemo(
-    () => data.restaurants.filter((r) => r.citySlug === city.slug),
-    [data.restaurants, city.slug],
+    () => ratedRestaurants.filter((r) => r.citySlug === city.slug),
+    [ratedRestaurants, city.slug],
   );
   const cuisines = useMemo(() => Array.from(new Set(cityRestaurants.map((r) => r.cuisine))).sort(), [cityRestaurants]);
-  const restaurantsById = useMemo(() => new Map(data.restaurants.map((r) => [r.id, r])), [data.restaurants]);
+  const restaurantsById = useMemo(() => new Map(ratedRestaurants.map((r) => [r.id, r])), [ratedRestaurants]);
+  // Cards receive RAW records and apply the overlay themselves, so each average is applied exactly once.
+  const rawRestaurantsById = useMemo(() => new Map(data.restaurants.map((r) => [r.id, r])), [data.restaurants]);
+  const rawDishesById = useMemo(() => new Map(data.dishes.map((d) => [d.id, d])), [data.dishes]);
 
   const restaurantResults = useMemo(
-    () =>
-      filterRestaurants(cityRestaurants, filters, (r) => ''),
-    [cityRestaurants, filters],
+    () => filterRestaurants(cityRestaurants, effectiveFilters, distanceOf),
+    [cityRestaurants, effectiveFilters, distanceOf],
   );
 
   const allowedIds = useMemo(() => new Set(cityRestaurants.map((r) => r.id)), [cityRestaurants]);
   const dishResults = useMemo(
-    () => (mode === 'dishes' ? filterDishes(data.dishes, restaurantsById, filters, allowedIds) : []),
-    [mode, data.dishes, restaurantsById, filters, allowedIds],
+    () => (mode === 'dishes' ? filterDishes(ratedDishes, restaurantsById, effectiveFilters, allowedIds, distanceOf) : []),
+    [mode, ratedDishes, restaurantsById, effectiveFilters, allowedIds, distanceOf],
   );
 
   const count = mode === 'restaurants' ? restaurantResults.length : dishResults.length;
@@ -78,7 +106,7 @@ export function DiscoveryBrowser({
             value={filters.query}
             onChange={(e) => setFilters({ ...filters, query: e.target.value })}
             placeholder={mode === 'dishes' ? 'Try “cardamom bun” or “ramen”' : 'Try “Nordic” or “late night”'}
-            className="h-16 w-full rounded-full border border-ink/10 bg-card pl-14 pr-6 font-serif text-xl text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
+            className="h-16 w-full rounded-full border border-ink/10 bg-card pl-14 pr-6 font-serif text-xl text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
           />
         </label>
       )}
@@ -113,12 +141,18 @@ export function DiscoveryBrowser({
             value={filters.query}
             onChange={(e) => setFilters({ ...filters, query: e.target.value })}
             placeholder={mode === 'dishes' ? `Search dishes in ${city.name}` : `Search restaurants in ${city.name}`}
-            className="h-12 w-full rounded-full border border-ink/10 bg-card pl-11 pr-5 text-sm placeholder:text-muted/80 focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
+            className="h-12 w-full rounded-full border border-ink/10 bg-card pl-11 pr-5 text-sm placeholder:text-muted focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
           />
         </div>
       )}
 
-      <FilterBar filters={filters} onChange={setFilters} cuisines={cuisines} resultCount={count} />
+      {locationHint && (
+        <p className="-mt-2 text-xs text-muted" aria-live="polite">
+          {locationHint}
+        </p>
+      )}
+
+      <FilterBar filters={filters} onChange={setFilters} cuisines={cuisines} resultCount={count} nearbyAvailable={nearbyAvailable} />
 
       {mode === 'restaurants' && view === 'map' && (
         restaurantResults.length ? (
@@ -132,7 +166,7 @@ export function DiscoveryBrowser({
         restaurantResults.length ? (
           <div className={cn('grid gap-5 sm:grid-cols-2 xl:grid-cols-3')}>
             {restaurantResults.map((r) => (
-              <RestaurantCard key={r.id} restaurant={r} cityName={data.cityNames[r.citySlug]} />
+              <RestaurantCard key={r.id} restaurant={rawRestaurantsById.get(r.id) ?? r} cityName={data.cityNames[r.citySlug]} distanceKm={distanceOf(r)} />
             ))}
           </div>
         ) : (
@@ -144,7 +178,7 @@ export function DiscoveryBrowser({
         (dishResults.length ? (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 xl:grid-cols-4">
             {dishResults.map((d) => (
-              <DishCard key={d.id} dish={d} restaurantName={data.restaurantNames[d.restaurantId] ?? ''} />
+              <DishCard key={d.id} dish={rawDishesById.get(d.id) ?? d} restaurantName={data.restaurantNames[d.restaurantId] ?? ''} distanceKm={restaurantsById.get(d.restaurantId) ? distanceOf(restaurantsById.get(d.restaurantId)!) : null} />
             ))}
           </div>
         ) : (

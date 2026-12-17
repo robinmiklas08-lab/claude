@@ -53,7 +53,7 @@ export function PostCard({
         <Avatar name={author.name} hue={author.hue} size={38} />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 truncate text-sm font-medium">
-            {author.href ? <Link href={author.href} className="hover:text-accent">{author.name}</Link> : author.name}
+            {author.href ? <Link href={author.href} className="hover:text-accentText">{author.name}</Link> : author.name}
             {author.isRestaurant && (
               <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] uppercase tracking-wider text-canvas">Venue</span>
             )}
@@ -81,7 +81,7 @@ export function PostCard({
             onClick={() => toggleLike(post.id)}
             aria-pressed={liked}
             aria-label={liked ? 'Unlike' : 'Like'}
-            className={cn('flex items-center gap-1.5 text-sm transition-transform active:scale-90', liked ? 'text-accent' : 'text-ink')}
+            className={cn('flex items-center gap-1.5 text-sm transition-transform active:scale-90', liked ? 'text-accentText' : 'text-ink')}
           >
             <Icon name={liked ? 'heartFill' : 'heart'} size={22} />
           </button>
@@ -113,7 +113,7 @@ export function PostCard({
             }}
             aria-pressed={saved}
             aria-label={saved ? 'Remove bookmark' : 'Bookmark'}
-            className={cn('ml-auto transition-transform active:scale-90', saved ? 'text-accent' : 'text-ink')}
+            className={cn('ml-auto transition-transform active:scale-90', saved ? 'text-accentText' : 'text-ink')}
           >
             <Icon name={saved ? 'bookmarkFill' : 'bookmark'} size={22} />
           </button>
@@ -128,7 +128,7 @@ export function PostCard({
           <div className="flex flex-wrap gap-2">
             {dishes.map((d) => (
               <Link key={d.id} href={`/dish/${d.id}`} className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-3 py-1.5 text-xs hover:bg-ink/10">
-                <Icon name="sparkle" size={12} className="text-accent" /> {d.name}
+                <Icon name="sparkle" size={12} className="text-accentText" /> {d.name}
               </Link>
             ))}
           </div>
@@ -153,9 +153,9 @@ export function PostCard({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Add a comment…"
-                className="h-10 flex-1 rounded-full bg-canvas px-4 text-sm placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                className="h-10 flex-1 rounded-full bg-canvas px-4 text-sm placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/30"
               />
-              <button type="submit" className="text-sm font-medium text-accent disabled:opacity-40" disabled={!draft.trim()}>
+              <button type="submit" className="text-sm font-medium text-accentText disabled:opacity-40" disabled={!draft.trim()}>
                 Post
               </button>
             </form>

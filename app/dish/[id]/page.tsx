@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DishCard } from '@/components/dish/DishCard';
-import { ReviewForm } from '@/components/dish/DishReviewForm';
-import { ReviewCard } from '@/components/reviews/ReviewCard';
+import { DishReviews } from '@/components/dish/DishReviews';
+import { DishStats } from '@/components/dish/DishStats';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -40,27 +40,14 @@ export default async function DishPage({ params }: { params: Promise<{ id: strin
         <Photo src={dish.image} alt={dish.name} aspect="aspect-[4/5] lg:aspect-[5/6]" className="rounded-[28px]" priority />
         <div className="flex flex-col gap-6 lg:py-4">
           <div>
-            <Link href={`/restaurant/${restaurant.slug}`} className="text-[11px] uppercase tracking-[0.22em] text-accent hover:text-ink">
+            <Link href={`/restaurant/${restaurant.slug}`} className="text-[11px] uppercase tracking-[0.22em] text-accentText hover:text-ink">
               {restaurant.name} · {dish.category}
             </Link>
             <h1 className="mt-3 font-serif text-4xl leading-[1.05] md:text-5xl">{dish.name}</h1>
             <p className="mt-4 text-[17px] leading-relaxed text-ink/85">{dish.description}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 rounded-3xl bg-card p-5">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Price</p>
-              <p className="font-serif text-2xl">{formatPrice(dish.price)}</p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Rating</p>
-              <Stars value={dish.rating} />
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Reviews</p>
-              <p className="font-serif text-2xl">{formatCount(dish.reviewCount)}</p>
-            </div>
-          </div>
+          <DishStats dish={dish} />
 
           <div className="flex flex-wrap gap-2">
             {dish.tags.map((t) => (
@@ -88,16 +75,7 @@ export default async function DishPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
-      <section className="grid gap-10 lg:grid-cols-[1.2fr_1fr]">
-        <div className="flex flex-col gap-6">
-          <SectionHeader eyebrow="Reviews" title="What guests say" />
-          {reviews.length === 0 && <p className="text-sm text-muted">No reviews yet.</p>}
-          {reviews.map((r) => (
-            <ReviewCard key={r.id} review={r} author={usersById[r.authorId]} targetName={dish.name} />
-          ))}
-        </div>
-        <ReviewForm target={{ type: 'dish', id: dish.id }} label={dish.name} />
-      </section>
+      <DishReviews dish={dish} seed={reviews} users={usersById} />
 
       {more.length > 0 && (
         <section className="flex flex-col gap-6">

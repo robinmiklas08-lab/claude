@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { Toast } from '@/components/ui/Toast';
 import { AppStoreProvider } from '@/lib/store';
+import { repo } from '@/lib/repository';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,7 +18,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const cities = await repo.listCities();
   return (
     <html lang="en">
       <head>
@@ -29,7 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body className="font-sans antialiased">
-        <AppStoreProvider>
+        <AppStoreProvider cities={cities}>
           <AppShell>{children}</AppShell>
           <Toast />
         </AppStoreProvider>

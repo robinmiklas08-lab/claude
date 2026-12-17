@@ -9,7 +9,10 @@ const config: Config = {
         card: '#E9E1D4',
         ink: '#191919',
         accent: '#A58B68',
-        muted: '#77736C',
+        /** Text-safe gold (WCAG AA on Ivory and Sand). Use `accent` for fills only. */
+        accentText: '#6E5A3E',
+        /** Secondary text, darkened from #77736C to meet WCAG AA on Sand. */
+        muted: '#5E5A53',
       },
       fontFamily: {
         serif: ['"Playfair Display"', 'Georgia', 'serif'],
