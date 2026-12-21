@@ -2,7 +2,7 @@
 
 Source: the independently reviewed RESTO Step 2 Revision 5 file set. The SQL logic is unchanged. Differences from Revision 5:
 the three migrations have updated header comments; `run_tests.sh` has updated paths and filenames; the rollbacks are renamed;
-`config.jsonc` and `tests/README.md` are new. Nothing here has been applied to any Supabase project.
+`config.jsonc`, `tests/README.md` and `tests/step2_verify_report.sql` are new. Nothing here has been applied to any Supabase project.
 
 Verify with: `cd supabase && sha256sum -c <(grep -E "^[0-9a-f]{64}  " STEP2_MANIFEST.md | sed "s#  supabase/#  #")`
 
@@ -20,6 +20,7 @@ fa1c7e13eaa2a5a493bca95c1ea773842e2820abbd1cd8909ea1e549b274604a  supabase/tests
 1d597d706a339fde6c0ed13135e673326a77bbccd1729fa72f7bdb5bd25fa4c4  supabase/tests/run_tests.sh
 825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2  supabase/tests/step2_tests.sql
 a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5  supabase/tests/step2_verify.sql
+d6d5cac2be2dfbfb3338d3058f3bead27389055d760668bf31c0b26da902f35e  supabase/tests/step2_verify_report.sql
 
 ## Relation to the approved Revision 5 files
 
@@ -37,5 +38,6 @@ a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5  supabase/tests
 | `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only |
 | `supabase/tests/step2_tests.sql` | `step2_tests.sql` | `825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2` | byte-identical |
 | `supabase/tests/step2_verify.sql` | `step2_verify.sql` | `a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5` | byte-identical |
+| `supabase/tests/step2_verify_report.sql` | (none) | | new: read-only single-result-set version of `step2_verify.sql` (columns section, check_name, actual_value, status; 18 automatic PASS/FAIL checks plus B/B2 REVIEW rows) for the Supabase SQL Editor |
 
 This manifest cannot contain its own checksum.
