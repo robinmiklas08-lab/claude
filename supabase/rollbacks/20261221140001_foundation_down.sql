@@ -1,0 +1,12 @@
+drop table public.cuisines;
+drop table public.cities;
+drop table public.app_environment;
+drop function private.assert_demo_allowed();
+drop function private.forbid_demo_flag_change();
+drop function private.validate_timezone();
+drop function private.set_updated_at();
+drop type public.media_status;
+drop type public.media_kind;
+drop type public.dish_category;
+drop type public.restaurant_status;
+drop schema private;

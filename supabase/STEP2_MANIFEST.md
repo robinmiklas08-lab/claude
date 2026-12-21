@@ -1,0 +1,41 @@
+# Step 2 manifest (repository layout)
+
+Source: the independently reviewed RESTO Step 2 Revision 5 file set. The SQL logic is unchanged. Differences from Revision 5:
+the three migrations have updated header comments; `run_tests.sh` has updated paths and filenames; the rollbacks are renamed;
+`config.jsonc` and `tests/README.md` are new. Nothing here has been applied to any Supabase project.
+
+Verify with: `cd supabase && sha256sum -c <(grep -E "^[0-9a-f]{64}  " STEP2_MANIFEST.md | sed "s#  supabase/#  #")`
+
+## Current checksums (sha256)
+
+519e982afed1169f60ea9c184a173b53ed5a061ad53181cca1eb71511d707e3c  supabase/config.jsonc
+9cd5316e791e25b46ed3c57a979e0c1b593604ae398b1307b1df11e9e6b08bb2  supabase/migrations/20261221140001_foundation.sql
+0af1d038b3b7f90780155ed9b5856e6b8c1753c390a645e133e93d3d9e75f428  supabase/migrations/20261221140002_places.sql
+28cc4f61a2a19d9fffe0eac334180b2e1dca468e9aca06dab5f0a0748b91e0e6  supabase/migrations/20261221140003_media.sql
+df7132661ca191844540dde761119bbbdfe63b111af9dfa5f910e42263481109  supabase/rollbacks/20261221140001_foundation_down.sql
+caf0dbe183cf5c09d69f2308def383aec86aad5447eef5fb781ac3a38e191a58  supabase/rollbacks/20261221140002_places_down.sql
+bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6  supabase/rollbacks/20261221140003_media_down.sql
+fa1c7e13eaa2a5a493bca95c1ea773842e2820abbd1cd8909ea1e549b274604a  supabase/tests/README.md
+720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96  supabase/tests/bootstrap_supabase_like.sql
+1d597d706a339fde6c0ed13135e673326a77bbccd1729fa72f7bdb5bd25fa4c4  supabase/tests/run_tests.sh
+825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2  supabase/tests/step2_tests.sql
+a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5  supabase/tests/step2_verify.sql
+
+## Relation to the approved Revision 5 files
+
+| Repository file | Revision 5 file | Revision 5 sha256 | Change |
+|---|---|---|---|
+| `supabase/config.jsonc` | (none) | | new (minimal CLI config) |
+| `supabase/migrations/20261221140001_foundation.sql` | `0001_foundation.sql` | `53de114c7202477dabdc6e6eaf945c6998e87ea9f68f4d9dd0af7b4316210261` | header comment only |
+| `supabase/migrations/20261221140002_places.sql` | `0002_places.sql` | `718c606a54776ca1e89454860e507a6d48a66d45054064f86437ee8ddee6e6d4` | header comment only |
+| `supabase/migrations/20261221140003_media.sql` | `0003_media.sql` | `d004acebc19ac1cc88c68994da91e2ef0018289a22778e49ec270586af5af4aa` | header comment only |
+| `supabase/rollbacks/20261221140001_foundation_down.sql` | `0001_down.sql` | `df7132661ca191844540dde761119bbbdfe63b111af9dfa5f910e42263481109` | renamed only |
+| `supabase/rollbacks/20261221140002_places_down.sql` | `0002_down.sql` | `caf0dbe183cf5c09d69f2308def383aec86aad5447eef5fb781ac3a38e191a58` | renamed only |
+| `supabase/rollbacks/20261221140003_media_down.sql` | `0003_down.sql` | `bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6` | renamed only |
+| `supabase/tests/README.md` | (none) | | new |
+| `supabase/tests/bootstrap_supabase_like.sql` | `bootstrap_supabase_like.sql` | `720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96` | byte-identical |
+| `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only |
+| `supabase/tests/step2_tests.sql` | `step2_tests.sql` | `825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2` | byte-identical |
+| `supabase/tests/step2_verify.sql` | `step2_verify.sql` | `a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5` | byte-identical |
+
+This manifest cannot contain its own checksum.
