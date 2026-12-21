@@ -23,6 +23,25 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
+## Configuration and data source
+
+The app runs on built-in demo data with no configuration. Nothing below is required to run it.
+
+| Variable | Purpose |
+|---|---|
+| `RESTO_DATA_SOURCE` | `demo` (default) or `supabase`. Anything else means `demo`. |
+| `RESTO_ENVIRONMENT` | `development` enables dev-only behaviour. Anything else is treated as production. |
+| `RESTO_SUPABASE_PRODUCTION_ENABLED` | Must be exactly `true` for `supabase` to work outside development. Leave unset. |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (public). |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (public; access is limited by Row Level Security). |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Server only.** Bypasses RLS. Never prefix with `NEXT_PUBLIC_`, never commit it. |
+
+**Local development.** Run `cp .env.example .env.local` and keep the defaults (`RESTO_DATA_SOURCE=demo`). `.env.local` is git-ignored. Never put real keys in `.env.example`.
+
+**Demo data source.** With `demo`, pages read the seed data in `lib/data/seed.ts` through `lib/repository.ts`. Favourites, saves and similar state stay in the browser (`localStorage`). No network calls to Supabase are made.
+
+**Enabling Supabase later.** Not yet possible: the database, migrations and the Supabase-backed repository are not built (Phase 2, Steps 2 to 4). When they exist, enable it in development by setting `RESTO_DATA_SOURCE=supabase`, `RESTO_ENVIRONMENT=development` and the two `NEXT_PUBLIC_SUPABASE_*` values in `.env.local`. Outside development the switch is ignored (demo data stays in use) unless `RESTO_SUPABASE_PRODUCTION_ENABLED=true` is also set, which is meant to happen only at production launch.
+
 ## Commands
 
 | Command | What it does |
@@ -146,4 +165,4 @@ Data flow: pages call `lib/repository.ts` on the server. Client components read 
 - Wallet: `lib/wallet.ts` defines `createPass`. Signing would live in a server route, where the keys stay. The Rewards screen would not change.
 - Maps: `components/discover/MapView.tsx` is the only map component. A real map provider would replace it.
 
-No backend, authentication, database or payment code is included in this repository.
+No backend, authentication, database or payment features are active. Supabase client helpers (`lib/supabase/`) and a pass-through `middleware.ts` exist as groundwork but nothing uses them yet.
