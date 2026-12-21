@@ -4,6 +4,8 @@ Source: the independently reviewed RESTO Step 2 Revision 5 file set. The SQL log
 the three migrations have updated header comments; `run_tests.sh` has updated paths and filenames; the rollbacks are renamed;
 `config.jsonc`, `tests/README.md` and `tests/step2_verify_report.sql` are new. Nothing here has been applied to any Supabase project.
 
+Step 3 addition (after Revision 5): `tests/run_tests.sh` gained section 5 for the Step 3 demo-data tests. The Step 3 files themselves are listed in `STEP3_MANIFEST.md`.
+
 Verify with: `cd supabase && sha256sum -c <(grep -E "^[0-9a-f]{64}  " STEP2_MANIFEST.md | sed "s#  supabase/#  #")`
 
 ## Current checksums (sha256)
@@ -17,7 +19,7 @@ caf0dbe183cf5c09d69f2308def383aec86aad5447eef5fb781ac3a38e191a58  supabase/rollb
 bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6  supabase/rollbacks/20261221140003_media_down.sql
 fa1c7e13eaa2a5a493bca95c1ea773842e2820abbd1cd8909ea1e549b274604a  supabase/tests/README.md
 720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96  supabase/tests/bootstrap_supabase_like.sql
-1d597d706a339fde6c0ed13135e673326a77bbccd1729fa72f7bdb5bd25fa4c4  supabase/tests/run_tests.sh
+7024e233773ed57e1c3a719da189af6bd0cffa3b3f755d2e97e11f7344a600b8  supabase/tests/run_tests.sh
 825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2  supabase/tests/step2_tests.sql
 a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5  supabase/tests/step2_verify.sql
 d6d5cac2be2dfbfb3338d3058f3bead27389055d760668bf31c0b26da902f35e  supabase/tests/step2_verify_report.sql
@@ -35,7 +37,7 @@ d6d5cac2be2dfbfb3338d3058f3bead27389055d760668bf31c0b26da902f35e  supabase/tests
 | `supabase/rollbacks/20261221140003_media_down.sql` | `0003_down.sql` | `bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6` | renamed only |
 | `supabase/tests/README.md` | (none) | | new |
 | `supabase/tests/bootstrap_supabase_like.sql` | `bootstrap_supabase_like.sql` | `720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96` | byte-identical |
-| `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only |
+| `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only (relation to Revision 5). Changed after Step 2: section 5 (Step 3 demo-data tests) was added, so the checksum in this column is the Revision 5 one and differs from the current checksum in the list above |
 | `supabase/tests/step2_tests.sql` | `step2_tests.sql` | `825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2` | byte-identical |
 | `supabase/tests/step2_verify.sql` | `step2_verify.sql` | `a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5` | byte-identical |
 | `supabase/tests/step2_verify_report.sql` | (none) | | new: read-only single-result-set version of `step2_verify.sql` (columns section, check_name, actual_value, status; 18 automatic PASS/FAIL checks plus B/B2 REVIEW rows) for the Supabase SQL Editor |

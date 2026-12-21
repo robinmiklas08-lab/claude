@@ -182,4 +182,37 @@ FP_SECOND=$(fingerprint rt_cycle)
 echo "re-apply OK, schema identical to first apply"
 check_verify rt_cycle after-reapply
 
-echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean"
+echo "== 5. Step 3 demo data: seed (twice), verify report, removal, negative tests, on scratch database rt_step3"
+SEED_DIR=$T/../seed
+EXPECTED_STEP3_ASSERTIONS=${EXPECTED_STEP3_ASSERTIONS:-136}      # total rows in t.results of step3_demo_tests.sql
+EXPECTED_STEP3_VERIFY_PASS=${EXPECTED_STEP3_VERIFY_PASS:-22}     # PASS rows in section A of step3_demo_verify_report.sql
+[ "$(ls "$MIG_DIR" | wc -l)" -eq "${#MIGRATIONS[@]}" ] || fail "supabase/migrations must contain exactly the ${#MIGRATIONS[@]} approved migrations (the seed must never live there)"
+for f in "$SEED_DIR/step3_demo_seed.sql" "$SEED_DIR/step3_demo_remove.sql" "$SEED_DIR/step3_demo_verify_report.sql"; do [ -f "$f" ] || fail "missing $f"; done
+new_db rt_step3; apply_all rt_step3
+export STEP3_SEED="$SEED_DIR/step3_demo_seed.sql" STEP3_REMOVE="$SEED_DIR/step3_demo_remove.sql" STEP3_VERIFY="$SEED_DIR/step3_demo_verify_report.sql"
+psql_db rt_step3 -f "$T/step3_demo_tests.sql" > "$OUT/step3_tests.txt" || fail "step 3 tests: psql error"
+read -r S3_PASS S3_FAIL S3_TOTAL <<< "$(psql_val rt_step3 -F ' ' -c "select count(*) filter (where ok), count(*) filter (where not ok), count(*) from t.results")"
+echo "step 3 assertions: total $S3_TOTAL, PASS $S3_PASS, FAIL $S3_FAIL"
+if [ "$S3_FAIL" -ne 0 ]; then psql_val rt_step3 -F ' | ' -c "select label, detail from t.results where not ok order by n" >&2; fail "$S3_FAIL step 3 assertion(s) failed"; fi
+[ "$S3_PASS" -eq "$S3_TOTAL" ] || fail "step 3: PASS ($S3_PASS) differs from total ($S3_TOTAL)"
+[ "$S3_TOTAL" -eq "$EXPECTED_STEP3_ASSERTIONS" ] || fail "expected $EXPECTED_STEP3_ASSERTIONS step 3 assertions, got $S3_TOTAL (tests skipped or added without updating the runner)"
+# The tests leave rt_step3 in the seeded state. Step 2 verification must still pass on it, and the report must be all PASS.
+check_verify rt_step3 with-step3-data
+psql_val rt_step3 -F '|' -c "set default_transaction_read_only = on" -f "$SEED_DIR/step3_demo_verify_report.sql" > "$OUT/step3_report.txt" || fail "step 3 verify report: psql error"
+S3_RPASS=$(awk -F'|' '$1=="A" && $4=="PASS"' "$OUT/step3_report.txt" | wc -l); S3_RFAIL=$(awk -F'|' '$4=="FAIL"' "$OUT/step3_report.txt" | wc -l)
+S3_SUM=$(awk -F'|' '$1=="SUMMARY"{print $4}' "$OUT/step3_report.txt"); S3_REV=$(awk -F'|' '$1=="B" && $4=="REVIEW"' "$OUT/step3_report.txt" | wc -l)
+[ "$S3_RFAIL" -eq 0 ] || { awk -F'|' '$4=="FAIL"' "$OUT/step3_report.txt" >&2; fail "step 3 verify report: $S3_RFAIL FAIL row(s)"; }
+[ "$S3_RPASS" -eq "$EXPECTED_STEP3_VERIFY_PASS" ] && [ "$S3_SUM" = PASS ] || fail "step 3 verify report: $S3_RPASS PASS rows (expected $EXPECTED_STEP3_VERIFY_PASS), summary '$S3_SUM'"
+[ "$S3_REV" -ge 1 ] || fail "step 3 verify report: no REVIEW rows"
+echo "step 3 verify report: $S3_RPASS PASS, 0 FAIL, $S3_REV REVIEW rows"
+# Remove the demo data, then the Step 2 rollbacks must still leave nothing behind.
+psql_db rt_step3 -f "$STEP3_REMOVE" >/dev/null || fail "step 3 removal on rt_step3"
+for f in "${DOWNS[@]}"; do psql_db rt_step3 -1 -f "$DOWN_DIR/$f.sql" >/dev/null || fail "rollback $f after step 3"; done
+S3_LEFT=$(psql_val rt_step3 -c "select (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','private') and c.relkind in ('r','v','m','S','i','f','p'))
+  + (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private'))
+  + (select count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='public' and t.typtype in ('e','d','c') and t.typrelid=0)
+  + (select count(*) from pg_namespace where nspname='private')")
+[ "$S3_LEFT" -eq 0 ] || fail "rollback after step 3 left $S3_LEFT object(s) behind"
+echo "step 3 removal, then Step 2 rollback: 0 objects left"
+
+echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean; step 3: $S3_TOTAL assertions, $S3_RPASS report checks"
