@@ -227,11 +227,44 @@ select t.case('seed repairs tampered content (restaurant, dish, hours, city) and
      update public.cities set name = 'Tampered' where slug = 'parnu-demo'$q$,
   (select body from t.scripts where name = 'seed'), 'ok',
   $q$select t.fp_content() = (select v from t.vars where k = 'seeded_content')$q$);
-select t.case('seed re-publishes an archived Step 3 restaurant and keeps its published_at',
-  $q$update public.restaurants set status = 'suspended', suspended_at = now(), archived_at = now() where slug = 'demo-paper-lantern'$q$,
+select t.case('seed keeps published_at and every lifecycle column of existing rows while it repairs content',
+  $q$update public.restaurants set name = 'Tampered', published_at = '2020-01-01 00:00:00+00' where slug = 'demo-paper-lantern'$q$,
   (select body from t.scripts where name = 'seed'), 'ok',
-  $q$select (select status::text || (archived_at is null)::text from public.restaurants where slug = 'demo-paper-lantern') = 'publishedtrue'
-           and (select published_at from public.restaurants where slug = 'demo-paper-lantern') = (select published_at from public.restaurants where slug = 'demo-green-pier')$q$);
+  $q$select (select published_at = '2020-01-01 00:00:00+00' and name = 'Paper Lantern' and status = 'published' and archived_at is null and suspended_at is null
+               from public.restaurants where slug = 'demo-paper-lantern')$q$);
+
+-- I4: the seed never restores lifecycle state; it aborts and writes nothing
+do $$
+declare g record;
+begin
+  for g in select * from (values
+    ('archived restaurant',
+       $q$update public.restaurants set status = 'suspended', suspended_at = now(), archived_at = now() where slug = 'demo-paper-lantern'$q$,
+       '%STEP3 ABORT: Step 3 restaurants are not published and active: restaurant demo-paper-lantern (status suspended, archived yes, suspended yes, published_at yes)%run step3_demo_remove.sql first%'),
+    ('suspended restaurant',
+       $q$update public.restaurants set status = 'suspended', suspended_at = now() where slug = 'demo-dune-bakery'$q$,
+       '%STEP3 ABORT: Step 3 restaurants are not published and active: restaurant demo-dune-bakery (status suspended, archived no, suspended yes, published_at yes)%'),
+    ('draft restaurant',
+       $q$update public.restaurants set status = 'draft' where slug = 'demo-green-pier'$q$,
+       '%STEP3 ABORT: Step 3 restaurants are not published and active: restaurant demo-green-pier (status draft%'),
+    ('published restaurant with suspended_at set',
+       $q$update public.restaurants set suspended_at = now() where slug = 'demo-rye-street-kitchen'$q$,
+       '%STEP3 ABORT: Step 3 restaurants are not published and active: restaurant demo-rye-street-kitchen (status published, archived no, suspended yes%'),
+    ('archived dish',
+       $q$update public.dishes set archived_at = now() where slug = 'demo-tide-and-timber-sea-buckthorn-panna-cotta'$q$,
+       '%STEP3 ABORT: Step 3 dishes are archived: dish demo-tide-and-timber-sea-buckthorn-panna-cotta%run step3_demo_remove.sql first%'),
+    ('lifecycle problem together with a content drift (nothing is repaired either)',
+       $q$update public.restaurants set status = 'suspended', suspended_at = now() where slug = 'demo-dune-bakery'; update public.restaurants set name = 'Tampered' where slug = 'demo-green-pier'$q$,
+       '%STEP3 ABORT: Step 3 restaurants are not published and active%')
+  ) as v(label, setup, pattern) loop
+    perform t.case('seed aborts, every row untouched (does not restore lifecycle state): ' || g.label, g.setup, (select body from t.scripts where name = 'seed'), g.pattern);
+  end loop;
+end $$;
+-- the way back after such a state: remove, then seed
+select t.case('removal still works on a suspended and archived Step 3 state, and a seed afterwards restores the original content',
+  $q$update public.restaurants set status = 'suspended', suspended_at = now(), archived_at = now() where slug = 'demo-paper-lantern'; update public.dishes set archived_at = now() where slug = 'demo-tide-and-timber-sea-buckthorn-panna-cotta'$q$,
+  (select body from t.scripts where name = 'remove') || E'\n;\n' || (select body from t.scripts where name = 'seed'), 'ok',
+  $q$select t.fp_content() = (select v from t.vars where k = 'seeded_content')$q$);
 
 -- ---------- 6. reads as anon / authenticated ----------
 do $$ declare r text; begin foreach r in array array['anon', 'authenticated'] loop

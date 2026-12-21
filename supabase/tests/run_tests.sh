@@ -184,7 +184,7 @@ check_verify rt_cycle after-reapply
 
 echo "== 5. Step 3 demo data: seed (twice), verify report, removal, negative tests, on scratch database rt_step3"
 SEED_DIR=$T/../seed
-EXPECTED_STEP3_ASSERTIONS=${EXPECTED_STEP3_ASSERTIONS:-136}      # total rows in t.results of step3_demo_tests.sql
+EXPECTED_STEP3_ASSERTIONS=${EXPECTED_STEP3_ASSERTIONS:-143}      # total rows in t.results of step3_demo_tests.sql
 EXPECTED_STEP3_VERIFY_PASS=${EXPECTED_STEP3_VERIFY_PASS:-22}     # PASS rows in section A of step3_demo_verify_report.sql
 [ "$(ls "$MIG_DIR" | wc -l)" -eq "${#MIGRATIONS[@]}" ] || fail "supabase/migrations must contain exactly the ${#MIGRATIONS[@]} approved migrations (the seed must never live there)"
 for f in "$SEED_DIR/step3_demo_seed.sql" "$SEED_DIR/step3_demo_remove.sql" "$SEED_DIR/step3_demo_verify_report.sql"; do [ -f "$f" ] || fail "missing $f"; done

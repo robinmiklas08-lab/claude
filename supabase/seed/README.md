@@ -51,6 +51,8 @@ Both scripts are one `DO` statement, so they are atomic. Before the first write 
 4. **Identity (seed and removal):** every existing row that matches a Step 3 id, slug or legacy_key must match all of
    them (fixed UUID, slug, legacy_key, `is_demo`, correct parent). A single mismatch aborts everything.
 5. **Unexpected records:** extra dishes, any media row, or extra restaurants under Step 3 records abort the script.
+   **Seed only:** an existing Step 3 restaurant that is not published, or is archived or suspended, and an archived Step 3 dish
+   also abort the seed. The seed never restores or changes lifecycle state; to reset, run `step3_demo_remove.sql`, then the seed.
 6. **Removal only:** every foreign key that points at cities, restaurants or dishes is inspected. A row in any other
    table that would be deleted or blocked aborts the removal before the first DELETE, so no cascade can reach foreign data.
    After deleting, the number of removed rows must equal the number found beforehand, or everything rolls back.
@@ -60,8 +62,8 @@ Independently of these scripts, the database refuses demo rows while the marker 
 never by a migration or by these scripts. **Never set it on Production.**
 
 A second seed run changes nothing: rows are updated only when their content differs, so `updated_at` stays put.
-A seed run restores drifted content of Step 3 rows; it never changes id, slug, legacy_key, `is_demo`, parents, or an
-existing `published_at`.
+A seed run restores drifted content (name, description, price, hours and so on) of Step 3 rows. It never changes id, slug,
+legacy_key, `is_demo`, parents, or the lifecycle columns `status`, `published_at`, `suspended_at` and `archived_at`.
 
 Cuisines have no `is_demo` column, so they are shared reference data: missing ones are added, existing ones are reused
 untouched, and removal keeps them.

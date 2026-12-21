@@ -19,10 +19,13 @@
 --   I1 every existing row matching a Step 3 id, slug or legacy_key must match ALL of them (fixed UUID, slug,
 --      legacy_key, is_demo = true, correct parent). Otherwise the whole seed aborts.
 --   I2 unexpected dishes, any media, or other restaurants under Step 3 records abort the seed.
+--   I4 an existing Step 3 restaurant that is not published, or is archived or suspended, or an archived Step 3 dish,
+--      aborts the seed (it never silently restores lifecycle state; run step3_demo_remove.sql first, then the seed).
 -- The database itself also refuses demo rows while the marker says 'production' (trigger assert_demo_allowed).
 --
 -- Idempotent: a second run changes nothing (rows are updated only when their content differs).
--- Never changed on existing rows: id, slug, legacy_key, is_demo, parents, published_at (only filled if it was null).
+-- Never changed on existing rows: id, slug, legacy_key, is_demo, parents, and the lifecycle columns status, published_at,
+-- suspended_at and archived_at (a row that is not published and active makes the seed abort, see I4).
 -- Cuisines are shared reference data (no is_demo column): missing ones are added, existing ones are reused untouched.
 
 do $seed$
@@ -216,6 +219,23 @@ begin
     raise exception 'STEP3 ABORT: identity conflict on cuisines: %', problem using errcode = '23505';
   end if;
 
+  -- I4. Existing Step 3 rows must still be in their seeded lifecycle state. The seed never restores or changes it.
+  select string_agg(format('restaurant %s (status %s, archived %s, suspended %s, published_at %s)', r.slug, r.status,
+           case when r.archived_at is not null then 'yes' else 'no' end, case when r.suspended_at is not null then 'yes' else 'no' end,
+           case when r.published_at is not null then 'yes' else 'no' end), ', ') into problem
+  from public.restaurants r
+  where r.id = any (r_ids)
+    and not (r.status = 'published' and r.archived_at is null and r.suspended_at is null and r.published_at is not null);
+  if problem is not null then
+    raise exception 'STEP3 ABORT: Step 3 restaurants are not published and active: %; run step3_demo_remove.sql first, then the seed', problem
+      using errcode = '23514';
+  end if;
+  select string_agg(format('dish %s (%s)', d.slug, d.id), ', ') into problem
+  from public.dishes d where d.id = any (dish_ids) and d.archived_at is not null;
+  if problem is not null then
+    raise exception 'STEP3 ABORT: Step 3 dishes are archived: %; run step3_demo_remove.sql first, then the seed', problem using errcode = '23514';
+  end if;
+
   -- W1. Cuisines (add the missing ones only; existing ones are reused and never modified).
   insert into public.cuisines (id, slug, name)
   select x.id, x.slug, x.name from jsonb_to_recordset(v_data -> 'cuisines') as x(id uuid, slug text, name text)
@@ -261,13 +281,12 @@ begin
       website_url = x.website_url,
       rating_seed = x.rating_seed,
       review_count_seed = x.review_count_seed,
-      follower_count_seed = x.follower_count_seed,
-      status = 'published', archived_at = null, published_at = coalesce(r.published_at, now())
+      follower_count_seed = x.follower_count_seed
   from jsonb_to_recordset(v_data -> 'restaurants') as x(id uuid, slug text, legacy_key text, cuisine text, name text, tagline text, description text, default_locale text, address_line text, postal_code text, lat numeric, lng numeric, timezone text, price_level smallint, currency text, tags text[], contact_email text, contact_phone text, website_url text, rating_seed numeric, review_count_seed int, follower_count_seed int)
   join public.cuisines u on u.slug = x.cuisine
   where r.id = x.id
-    and (r.cuisine_id, r.name, r.tagline, r.description, r.default_locale, r.address_line, r.postal_code, r.lat, r.lng, r.timezone, r.price_level, r.currency, r.tags, r.contact_email, r.contact_phone, r.website_url, r.rating_seed, r.review_count_seed, r.follower_count_seed, r.status::text, r.archived_at is null, r.published_at is null)
-        is distinct from (u.id, x.name, x.tagline, x.description, x.default_locale, x.address_line, x.postal_code, x.lat, x.lng, x.timezone, x.price_level, x.currency, x.tags, x.contact_email, x.contact_phone, x.website_url, x.rating_seed, x.review_count_seed, x.follower_count_seed, 'published', true, false);
+    and (r.cuisine_id, r.name, r.tagline, r.description, r.default_locale, r.address_line, r.postal_code, r.lat, r.lng, r.timezone, r.price_level, r.currency, r.tags, r.contact_email, r.contact_phone, r.website_url, r.rating_seed, r.review_count_seed, r.follower_count_seed)
+        is distinct from (u.id, x.name, x.tagline, x.description, x.default_locale, x.address_line, x.postal_code, x.lat, x.lng, x.timezone, x.price_level, x.currency, x.tags, x.contact_email, x.contact_phone, x.website_url, x.rating_seed, x.review_count_seed, x.follower_count_seed);
   get diagnostics n = row_count; w_re := w_re + n;
 
   -- W4. Opening hours (primary key restaurant_id + weekday; only for the Step 3 restaurants verified above).
@@ -297,12 +316,11 @@ begin
       is_available = x.is_available,
       "position" = x."position",
       rating_seed = x.rating_seed,
-      review_count_seed = x.review_count_seed,
-      archived_at = null
+      review_count_seed = x.review_count_seed
   from jsonb_to_recordset(v_data -> 'dishes') as x(id uuid, restaurant_id uuid, slug text, legacy_key text, name text, description text, menu_category text, price numeric, currency text, default_locale text, tags text[], is_available boolean, "position" smallint, rating_seed numeric, review_count_seed int)
   where d.id = x.id
-    and (d.name, d.description, d.menu_category::text, d.price, d.currency, d.default_locale, d.tags, d.is_available, d."position", d.rating_seed, d.review_count_seed, d.archived_at is null)
-        is distinct from (x.name, x.description, x.menu_category, x.price, x.currency, x.default_locale, x.tags, x.is_available, x."position", x.rating_seed, x.review_count_seed, true);
+    and (d.name, d.description, d.menu_category::text, d.price, d.currency, d.default_locale, d.tags, d.is_available, d."position", d.rating_seed, d.review_count_seed)
+        is distinct from (x.name, x.description, x.menu_category, x.price, x.currency, x.default_locale, x.tags, x.is_available, x."position", x.rating_seed, x.review_count_seed);
   get diagnostics n = row_count; w_di := w_di + n;
 
   -- F. Final self-check. Any mismatch raises and rolls everything back.
