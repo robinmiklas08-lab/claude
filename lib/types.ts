@@ -8,6 +8,8 @@ export interface City {
   lng: number;
   /** Bounding box used to project coordinates onto the stylised map. */
   bounds: { north: number; south: number; east: number; west: number };
+  /** True for fictional demo cities (Supabase mode only). Absent in the built-in demo data. */
+  isDemo?: boolean;
 }
 
 export interface OpeningHours {
@@ -35,11 +37,16 @@ export interface Restaurant {
   rating: number;
   reviewCount: number;
   followerCount: number;
-  cover: string;
+  /** Photo URL, or null when the venue has no photo (a neutral placeholder is shown). */
+  cover: string | null;
   gallery: string[];
   hours: OpeningHours;
   tags: string[];
   loyalty: LoyaltyProgram;
+  /** IANA timezone. When set, opening hours are evaluated in this zone; otherwise the viewer's clock is used. */
+  timezone?: string;
+  /** True for fictional demo records (Supabase mode only). Absent in the built-in demo data. */
+  isDemo?: boolean;
 }
 
 export type MenuCategory = 'Starters' | 'Mains' | 'Desserts' | 'Drinks' | 'Signature';
@@ -53,10 +60,17 @@ export interface Dish {
   price: number;
   rating: number;
   reviewCount: number;
-  image: string;
+  /** Photo URL, or null when the dish has no photo (a neutral placeholder is shown). */
+  image: string | null;
   tags: string[];
   /** Dishes that customers photographed in the last weeks. */
   customerPhotos: string[];
+  /** URL slug (Supabase mode only). */
+  slug?: string;
+  /** False when the venue marks the dish as currently unavailable (Supabase mode only). */
+  isAvailable?: boolean;
+  /** True for fictional demo records (Supabase mode only). Absent in the built-in demo data. */
+  isDemo?: boolean;
 }
 
 export interface User {

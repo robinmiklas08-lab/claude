@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatHours, isOpenNow } from '@/lib/format';
+import { formatHours, isOpenNow, todayIndex } from '@/lib/format';
 import type { Restaurant } from '@/lib/types';
 import { cn } from '@/lib/cn';
 
@@ -13,7 +13,7 @@ export function RestaurantHours({ restaurant }: { restaurant: Restaurant }) {
   const [now, setNow] = useState<{ day: number; open: boolean } | null>(null);
   useEffect(() => {
     const d = new Date();
-    setNow({ day: d.getDay(), open: isOpenNow(restaurant, d) });
+    setNow({ day: todayIndex(restaurant, d), open: isOpenNow(restaurant, d) });
   }, [restaurant]);
 
   return (

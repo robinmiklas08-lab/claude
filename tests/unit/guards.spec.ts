@@ -1,0 +1,101 @@
+import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Static source guards. They read files only; no network and no database.
+const ROOT = path.resolve(__dirname, '..', '..');
+const SOURCE_DIRS = ['app', 'components', 'lib'];
+const EXTRA_FILES = ['middleware.ts', 'next.config.mjs', 'playwright.config.ts', 'playwright.unit.config.ts', '.env.example', 'README.md'];
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (/\.(ts|tsx|mjs)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+const sourceFiles = SOURCE_DIRS.flatMap((d) => walk(path.join(ROOT, d)));
+const rel = (f: string) => path.relative(ROOT, f).split(path.sep).join('/');
+const read = (f: string) => fs.readFileSync(f, 'utf8');
+
+test('the guards see the real source tree', () => {
+  expect(sourceFiles.length).toBeGreaterThan(40);
+  expect(sourceFiles.map(rel)).toContain('lib/store.tsx');
+});
+
+test('no select("*"): queries must list their columns', () => {
+  const offenders = sourceFiles.filter((f) => /\.select\(\s*(['"`])\s*\*/.test(read(f))).map(rel);
+  expect(offenders).toEqual([]);
+});
+
+test('the service-role key is read only in lib/supabase/admin.ts and never exposed to the client', () => {
+  const files = [...sourceFiles, ...EXTRA_FILES.map((f) => path.join(ROOT, f))].filter((f) => fs.existsSync(f));
+  const readers = files.filter((f) => /SUPABASE_SERVICE_ROLE_KEY/.test(read(f)) && !/\.(md|example)$/.test(f)).map(rel);
+  expect(readers).toEqual(['lib/supabase/admin.ts']);
+  const prefixed = files.filter((f) => /NEXT_PUBLIC_[A-Z_]*SERVICE_ROLE/.test(read(f))).map(rel);
+  expect(prefixed).toEqual([]);
+  expect(read(path.join(ROOT, 'lib/supabase/admin.ts'))).toMatch(/^import 'server-only';/m);
+});
+
+test('no page or component imports the service-role client', () => {
+  const importers = sourceFiles
+    .filter((f) => /from '@\/lib\/supabase\/admin'/.test(read(f)))
+    .map(rel);
+  expect(importers).toEqual([]);
+});
+
+test('no hardcoded Supabase host or project reference', () => {
+  const files = [...sourceFiles, ...EXTRA_FILES.map((f) => path.join(ROOT, f))].filter((f) => fs.existsSync(f));
+  const offenders = files.filter((f) => /[a-z0-9]{12,}\.supabase\.(co|in|com)|https?:\/\/[^\s'"`]*supabase\.(co|in)/i.test(read(f))).map(rel);
+  expect(offenders).toEqual([]);
+});
+
+// Import graph: nothing a 'use client' file reaches may be server-only or the data layer.
+function resolveImport(from: string, spec: string): string | null {
+  let base: string;
+  if (spec.startsWith('@/')) base = path.join(ROOT, spec.slice(2));
+  else if (spec.startsWith('.')) base = path.resolve(path.dirname(from), spec);
+  else return null; // package import
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+  }
+  return null;
+}
+
+function importsOf(file: string): { specs: string[]; packages: string[] } {
+  const code = read(file);
+  const specs: string[] = [];
+  const packages: string[] = [];
+  const re = /(?:^|\n)\s*(?:import|export)\s+(type\s+)?(?:[^'"\n;]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(re)) {
+    if (m[1]) continue; // type-only imports are erased at build time
+    const resolved = resolveImport(file, m[2]);
+    if (resolved) specs.push(resolved);
+    else if (!m[2].startsWith('.') && !m[2].startsWith('@/')) packages.push(m[2]);
+  }
+  return { specs, packages };
+}
+
+test('client bundles never reach server-only code or the data layer', () => {
+  const clientFiles = sourceFiles.filter((f) => /^\s*['"]use client['"]/.test(read(f)));
+  expect(clientFiles.length).toBeGreaterThan(10);
+  const forbiddenFiles = new Set(['lib/repository.ts', 'lib/supabase/server.ts', 'lib/supabase/admin.ts', 'lib/browser-data.ts']);
+  const forbiddenPackages = new Set(['server-only', 'next/headers']);
+  const problems: string[] = [];
+  for (const entry of clientFiles) {
+    const seen = new Set<string>();
+    const stack = [entry];
+    while (stack.length) {
+      const file = stack.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      if (file !== entry && forbiddenFiles.has(rel(file))) problems.push(`${rel(entry)} -> ${rel(file)}`);
+      const { specs, packages } = importsOf(file);
+      for (const p of packages) if (forbiddenPackages.has(p)) problems.push(`${rel(entry)} -> ${rel(file)} imports ${p}`);
+      stack.push(...specs);
+    }
+  }
+  expect(problems).toEqual([]);
+});

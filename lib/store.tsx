@@ -20,7 +20,6 @@ import {
   INITIAL_SAVED_RESTAURANTS,
   INITIAL_TRANSACTIONS,
 } from '@/lib/data/seed';
-import { repo } from '@/lib/repository';
 import {
   matchCity,
   queryGeolocationPermission,
@@ -28,7 +27,7 @@ import {
   type Coords,
 } from '@/lib/location';
 import type { City, Dish, LoyaltyCard, RedeemableReward, Restaurant, Review, ReviewTarget, RewardTransaction } from '@/lib/types';
-import { rateDish, rateRestaurant } from '@/lib/repository';
+import { rateDish, rateRestaurant } from '@/lib/ratings';
 
 /**
  * Client-side app state for the demo. Persisted to localStorage.
@@ -421,8 +420,6 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
           createdAt: new Date().toISOString().slice(0, 10),
           photos: [],
         };
-        // Repository call keeps the write path behind the data layer (in-memory today).
-        void repo.createReview(review);
         dispatch({
           type: 'addReview',
           review,

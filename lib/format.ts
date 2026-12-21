@@ -34,10 +34,32 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
   return `${Math.round(days / 30)}mo`;
 }
 
+/**
+ * Weekday (0 = Sunday) and minutes since midnight for `now`. With a timezone, the values are those of the
+ * venue's wall clock; without one, the viewer's local clock is used (built-in demo data has no timezone).
+ */
+function clockParts(timeZone: string | undefined, now: Date): { day: Weekday; minutes: number } {
+  if (!timeZone) return { day: now.getDay() as Weekday, minutes: now.getHours() * 60 + now.getMinutes() };
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')) as Weekday;
+  return { day, minutes: Number(get('hour')) * 60 + Number(get('minute')) };
+}
+
+/** Today's weekday (0 = Sunday) at the restaurant, in its timezone when it has one. */
+export function todayIndex(r: Restaurant, now: Date = new Date()): Weekday {
+  return clockParts(r.timezone, now).day;
+}
+
 /** Returns today's opening window in minutes from midnight, or null when closed. */
 export function todayWindow(r: Restaurant, now: Date = new Date()) {
-  const day = now.getDay() as Weekday;
-  const window = r.hours[day];
+  const window = r.hours[todayIndex(r, now)];
   if (!window) return null;
   const toMin = (t: string) => {
     const [h, m] = t.split(':').map(Number);
@@ -50,7 +72,7 @@ export function todayWindow(r: Restaurant, now: Date = new Date()) {
 export function isOpenNow(r: Restaurant, now: Date = new Date()): boolean {
   const w = todayWindow(r, now);
   if (!w) return false;
-  const current = now.getHours() * 60 + now.getMinutes();
+  const current = clockParts(r.timezone, now).minutes;
   if (w.close > w.open) return current >= w.open && current < w.close;
   return current >= w.open || current < w.close;
 }
