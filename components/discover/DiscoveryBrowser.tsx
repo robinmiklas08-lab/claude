@@ -245,7 +245,7 @@ export function DiscoveryBrowser({
 
       {mode === 'restaurants' && view === 'list' &&
         (restaurantResults.length ? (
-          <div className="grid gap-3 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
+          <div className={cn('grid gap-3 md:grid-cols-2 md:gap-5', state.settings.compactCards ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
             {restaurantResults.map((r) => (
               <div key={r.id} data-card={r.id} onMouseEnter={() => hoverCard(r.id)} onFocus={() => hoverCard(r.id)}>
                 <RestaurantCard
@@ -253,6 +253,7 @@ export function DiscoveryBrowser({
                   cityName={data.cityNames[r.citySlug]}
                   distanceKm={distanceOf(r)}
                   responsive
+                  compact={state.settings.compactCards}
                   selected={r.id === selectedId}
                 />
               </div>

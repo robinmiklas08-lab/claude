@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { AreaBounds } from '@/lib/discovery';
 import type { City, Restaurant } from '@/lib/types';
 import { projectRaw, unproject } from '@/lib/geo';
@@ -16,6 +16,11 @@ interface View {
 const FULL: View = { cx: 50, cy: 50, scale: 1 };
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
+/** Overlapping pins are fanned out: horizontal range in map percent, plus px sizes used for the fan. */
+const CLUSTER_X = 14;
+const MAP_HEIGHT_PX = 360;
+const PILL_HEIGHT_PX = 36;
+const FAN_STEP_PX = 36;
 
 /**
  * Stylised, dependency-free map. Pins come from real coordinates.
@@ -45,6 +50,7 @@ export function MapView({
   // Set when a pointer gesture ended as a drag, so the click that follows it is ignored.
   const justDragged = useRef(false);
   const surface = useRef<HTMLDivElement>(null);
+  const pinRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const points = useMemo(
     () =>
@@ -54,6 +60,55 @@ export function MapView({
       }),
     [city, restaurants, view],
   );
+
+  const visiblePoints = useMemo(
+    () => points.filter(({ x, y }) => !(x < -2 || x > 102 || y < -2 || y > 102)),
+    [points],
+  );
+
+  /**
+   * Pins that land on top of each other are fanned out downward (a few px per pin), so every
+   * rating stays readable and tappable. Their positions are already labelled approximate.
+   */
+  const pinLayout = useMemo(() => {
+    const placed: (typeof visiblePoints[number] & { rank: number })[] = [];
+    for (const p of visiblePoints) {
+      // Step down until this pin's pill clears every pill it would overlap (in px, on the mobile map height).
+      const clashes = (k: number) =>
+        placed.some((q) => {
+          if (Math.abs(q.x - p.x) >= CLUSTER_X) return false;
+          const dy = (q.y - p.y) * MAP_HEIGHT_PX / 100 + (q.rank - k) * FAN_STEP_PX;
+          return Math.abs(dy) < PILL_HEIGHT_PX;
+        });
+      let rank = 0;
+      while (clashes(rank)) rank++;
+      placed.push({ ...p, rank });
+    }
+    return placed;
+  }, [visiblePoints]);
+
+  /** Arrow keys move focus to the nearest visible pin in that direction and select it. */
+  const onPinKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, id: string, x: number, y: number) => {
+    const dir = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const [dx, dy] = dir;
+    let best: { id: string; score: number } | null = null;
+    for (const p of visiblePoints) {
+      if (p.r.id === id) continue;
+      const vx = p.x - x;
+      const vy = p.y - y;
+      const along = vx * dx + vy * dy;
+      if (along <= 0) continue;
+      const across = Math.abs(vx * dy) + Math.abs(vy * dx);
+      const score = along + across * 2;
+      if (!best || score < best.score) best = { id: p.r.id, score };
+    }
+    if (best) {
+      pinRefs.current.get(best.id)?.focus();
+      onSelect(best.id);
+    }
+  };
 
   const update = (next: View) => {
     setView(next);
@@ -111,8 +166,13 @@ export function MapView({
 
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted">
+        <span className="font-medium text-accentText">Prototype map</span> · not geographic, positions are approximate
+      </p>
       <div
         ref={surface}
+        role="group"
+        aria-label="Prototype map · not geographic"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
@@ -148,13 +208,17 @@ export function MapView({
           {city.name} · {inListIds.size} in list
         </span>
 
-        {points.map(({ r, x, y }) => {
-          if (x < -2 || x > 102 || y < -2 || y > 102) return null;
+        {pinLayout.map(({ r, x, y, rank }) => {
           const selected = r.id === selectedId;
           const inList = inListIds.has(r.id);
           return (
+            // The button is a 44×44px hit area; the visible pill is its child.
             <button
               key={r.id}
+              ref={(el) => {
+                if (el) pinRefs.current.set(r.id, el);
+                else pinRefs.current.delete(r.id);
+              }}
               type="button"
               data-pin={r.id}
               onClick={(e) => {
@@ -165,16 +229,25 @@ export function MapView({
                 // Tapping a pin selects it. Tapping empty map clears the selection.
                 onSelect(r.id);
               }}
+              onKeyDown={(e) => onPinKeyDown(e, r.id, x, y)}
               aria-label={`${r.name}, rated ${formatRating(r.rating)}${inList ? '' : ', outside the current list'}`}
               aria-pressed={selected}
-              style={{ left: `${x}%`, top: `${y}%` }}
+              style={{ left: `${x}%`, top: `calc(${y}% + ${rank * FAN_STEP_PX}px)` }}
               className={cn(
-                'absolute flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium shadow-soft transition-[transform,background-color,opacity] duration-200',
-                selected ? 'z-20 scale-110 bg-ink text-canvas' : 'z-10 bg-canvas text-ink hover:scale-105',
-                !inList && !selected && 'opacity-50',
+                'group/pin absolute z-10 flex h-11 min-w-11 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full bg-transparent',
+                selected ? 'z-20' : 'hover:z-30 focus-visible:z-30',
               )}
             >
-              {formatRating(r.rating)}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium shadow-soft transition-[transform,background-color,opacity] duration-200',
+                  selected ? 'scale-110 bg-ink text-canvas' : 'bg-canvas text-ink group-hover/pin:scale-105 group-focus-visible/pin:ring-2 group-focus-visible/pin:ring-accent group-focus-visible/pin:ring-offset-2',
+                  !inList && !selected && 'opacity-50',
+                )}
+              >
+                {formatRating(r.rating)}
+              </span>
             </button>
           );
         })}

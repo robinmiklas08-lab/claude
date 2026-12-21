@@ -69,9 +69,12 @@ export function ProfileClient({
           </div>
           <p className="max-w-lg text-[15px] text-ink/85">{me.bio}</p>
         </div>
-        <Button variant="outline" onClick={() => setTab('settings')} className="self-start md:self-center">
-          Edit profile
-        </Button>
+        <div className="flex flex-col gap-1 self-start md:self-center">
+          <Button variant="outline" disabled aria-describedby="edit-profile-note">
+            Edit profile
+          </Button>
+          <p id="edit-profile-note" className="text-xs text-muted">Profile editing isn’t available yet.</p>
+        </div>
       </section>
 
       <section className="grid grid-cols-4 divide-x divide-ink/10 rounded-3xl bg-card py-5" aria-label="Profile statistics">
@@ -85,7 +88,7 @@ export function ProfileClient({
         label="Profile sections"
         value={tab}
         onChange={setTab}
-        scroll
+        wrapBelowMd
         options={[
           { value: 'reviews', label: `Reviews · ${myReviews.length}` },
           { value: 'photos', label: 'Photos' },
@@ -213,8 +216,13 @@ function FollowUserButton({ userId }: { userId: string }) {
 
 function SettingsPanel({ cities }: { cities: City[] }) {
   const { state, setCity, setSetting, toast } = useAppStore();
-  const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string }[] = [
-    { key: 'notifications', label: 'Notifications', hint: 'New posts from places you follow, reward updates.' },
+  const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string; unavailable?: string }[] = [
+    {
+      key: 'notifications',
+      label: 'Notifications',
+      hint: 'New posts from places you follow, reward updates.',
+      unavailable: 'Not available yet · needs a notification service.',
+    },
     {
       key: 'locationSharing',
       label: 'Location sharing',
@@ -232,8 +240,14 @@ function SettingsPanel({ cities }: { cities: City[] }) {
             <div>
               <p className="text-sm font-medium">{row.label}</p>
               <p className="text-xs text-muted">{row.hint}</p>
+              {row.unavailable && <p className="mt-1 text-xs font-medium text-accentText">{row.unavailable}</p>}
             </div>
-            <Toggle checked={state.settings[row.key]} onChange={(v) => setSetting(row.key, v)} label={row.label} />
+            <Toggle
+              checked={state.settings[row.key]}
+              onChange={(v) => setSetting(row.key, v)}
+              label={row.label}
+              disabled={Boolean(row.unavailable)}
+            />
           </div>
         ))}
         <div className="flex items-center justify-between gap-6 border-t border-ink/10 pt-4">

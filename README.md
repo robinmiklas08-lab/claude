@@ -1,91 +1,149 @@
 # RESTO
 
-Premium restaurant and food discovery, built as an interactive MVP demo.
+Premium restaurant and food discovery, built as an interactive **client-side demo**.
 Discover restaurants, compare ratings, explore menus and find the dishes worth ordering.
-**Not a delivery app: there is no checkout.**
+
+**Not a delivery app: there is no checkout, no backend and no real accounts.**
 
 > Discover. Taste. Reward.
 
 ## Stack
 
-- Next.js 15 (App Router) · React 19 · TypeScript (strict)
-- Tailwind CSS 3 with the RESTO design tokens
+- Next.js 15 (App Router) · React 19 · TypeScript (strict) · Tailwind CSS 3
 - Playfair Display + DM Sans (Google Fonts)
-- No backend. Data is seeded in `lib/data/seed.ts`; state persists to `localStorage`.
+- No backend. Demo data is seeded in `lib/data/seed.ts`. App state is saved to the browser's `localStorage` (key `resto:state:v1`).
+- Test tooling: `@playwright/test` (pinned to 1.63.0), the only added dev dependency.
 
-## Run it
+## Getting started
 
-Requirements: Node.js 18.18+ (tested on 22).
+Requirements: Node.js 18.18+ (developed and tested on Node 22).
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
+npm run dev            # http://localhost:3000
 ```
 
-Production build:
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Development server with hot reload |
+| `npm run build` | Production build (type-checks and compiles all routes) |
+| `npm run start` | Serves the production build on http://localhost:3000 (run `build` first) |
+| `npm run lint` | TypeScript type-check only (`tsc --noEmit`). There is no ESLint config. |
+| `npm run test:e2e` | Browser tests against an existing production build (see below) |
+| `npm run test:e2e:build` | Runs `npm run build`, then the browser tests |
+| `npm run test:e2e:ui` | Opens the Playwright UI runner |
+
+## Testing
+
+The end-to-end suite lives in `tests/e2e/` and runs in two viewport projects: **mobile** (390 × 844) and **desktop** (1440 × 900).
 
 ```bash
-npm run build
-npm run start      # serves on http://localhost:3000
-npm run lint       # TypeScript type-check (tsc --noEmit)
+npm run test:e2e:build                     # build, then test (recommended)
+npm run test:e2e                           # test only; needs an up-to-date .next build
 ```
 
-## What is in the demo
+- The Playwright config starts `next start -p 3100` automatically. If a server is already listening on port 3100 it is reused (outside CI), so stop a stale server first or it will test an old build.
+- Base URL: set `RESTO_E2E_BASE_URL` to test a server you started yourself (the automatic server is then not started).
+- Browser: by default Playwright uses its own browser, installed with `npx playwright install chromium`. To use an existing Chromium binary, set `CHROMIUM_PATH=/path/to/chromium`. The suite then adds `--no-sandbox`.
 
-| Section   | Route                  | Highlights                                                                                  |
-|-----------|------------------------|---------------------------------------------------------------------------------------------|
-| Discover  | `/`                    | Location permission request + manual city picker, cuisine chips, filters, sort, list/map, restaurant/dish toggle |
-| Search    | `/search`              | Large search across restaurants and dishes, `?type=dishes` and `?q=` deep links            |
-| Restaurant| `/restaurant/[slug]`   | Photos, rating, review count, price, follow / save / share, hours, menu by category, posts, reviews |
-| Dish      | `/dish/[id]`           | Photo, price, rating, customer photos, reviews, write-a-review form (+50 points)            |
-| Feed      | `/feed`                | Mixed venue + guest posts, For You / Following tabs, like, comment, bookmark, dish links    |
-| Rewards   | `/rewards`             | Points balance and tiers, loyalty cards with stamps, redemption, QR verification demo, wallet buttons, transaction history |
-| Profile   | `/profile?tab=…`       | Reviews, photos, following, saved restaurants/dishes, settings (toggles, default city, reset demo) |
+What the suite covers (55 tests, 2 projects):
 
-Location: "Use my location" asks the browser for permission and picks the nearest supported city. Denial falls back to the city picker.
+- **Routes**: every page returns 200, renders an `h1`, throws no page errors, and does not overflow horizontally; unknown restaurant returns 404.
+- **Discover**: search narrows the list, cuisine chips, filter panel `aria-expanded`, prototype map label and pin selection, compact-cards effect (desktop).
+- **Search**: `?q=` pre-fills and filters, `?type=dishes` opens the dishes tab.
+- **Restaurant details**: follow toggle, save appears in Profile → Saved, share button present.
+- **Dish details**: heading and layout.
+- **Feed**: heading and layout.
+- **Profile**: Edit profile disabled with a note, Notifications disabled with a note, Compact cards toggles and persists after reload, Settings tab fits.
+- **Rewards**: wallet buttons marked as prototype, wallet preview message, demo QR sheet says it is not scannable.
 
-## Project structure
+Not covered yet: location permission flows (granted, denied, out of area), the full filter and map interaction matrix, review submission, and the reset-demo flow. These were checked by hand and in earlier scratch scripts, not in the repository suite.
 
-```
-app/                 Routes (App Router). Server components load data, client components handle interaction.
-components/
-  ui/                Primitives: Photo, Stars, Button, Icon, SegmentedControl, Toggle, Sheet, Toast …
-  layout/            AppShell: desktop top nav + mobile bottom nav
-  discover/          DiscoveryBrowser (shared by Discover & Search), FilterBar, MapView, LocationBanner
-  restaurant/        RestaurantCard, RestaurantTabs, RestaurantActions, RestaurantHours
-  dish/              DishCard, ReviewForm, DishSaveButton
-  feed/              FeedClient, PostCard
-  rewards/           RewardsClient, QrVerify
-  profile/           ProfileClient (incl. settings)
-  reviews/           ReviewCard
-lib/
-  types.ts           Domain types (Restaurant, Dish, Post, Review, User, …)
-  data/seed.ts       Realistic demo data (4 cities, 10 restaurants, 34 dishes, 12 posts)
-  repository.ts      Async data-access layer: the ONLY place pages read data from
-  store.tsx          Client app state (follows, saves, likes, points, stamps, reviews) + persistence
-  discovery.ts       Pure filter/sort logic for restaurants and dishes
-  wallet.ts          Apple / Google Wallet provider interface (not yet signing passes)
-  qr.ts              Demo QR-style matrix (decorative, not scannable)
-  images.ts          Photo registry (Unsplash, hotlinked)
-  format.ts, geo.ts  Formatting, opening-hours logic, distance and map projection
-```
+## Feature status
 
-## Supabase readiness
+### Working (client-side, stored in this browser)
 
-- Every read goes through `lib/repository.ts`, and every method is already `async`. To connect Supabase, replace the bodies with `supabase.from(...)` queries and keep the signatures. Pages and components don't change.
-- The `lib/types.ts` shapes map directly to tables: `restaurants`, `dishes`, `reviews` (polymorphic `target_type` + `target_id`), `posts`, `post_comments`, `users`, `follows`, `saves`, `likes`, `reward_transactions`, `loyalty_cards`, `redeemable_rewards`.
-- Client mutations live in `lib/store.tsx`. Replace the reducer dispatches with server actions or mutations. Keep the consumer hooks (`useAppStore`).
-- Auth: `app/profile` assumes the current user is `CURRENT_USER_ID` (`lib/data/seed.ts`). Swap that for the session user.
-- Images: `lib/images.ts#photo()` is the single place to change URLs (e.g. Supabase Storage).
+- **Discover** (`/`): location request (once per load, respects denial) with manual city fallback; search; multi-select cuisine chips; filters for rating, open now, distance (only with location), restaurant price and dish price band; sort (including Nearest, which uses real distances); list view and map view; "Search this area".
+- **Search** (`/search`): same engine as Discover, silent about location, `?q=` and `?type=dishes` deep links.
+- **Restaurant** (`/restaurant/[slug]`): photos, rating and review averages, hours, menu by category, posts and reviews, follow, save.
+- **Dish** (`/dish/[id]`): photo, price, rating, reviews, write a review (adds 50 points).
+- **Reviews**: restaurant and dish reviews are stored separately, and both are saved locally.
+- **Feed** (`/feed`): posts from venues and guests, For You / Following tabs, like and bookmark (saved locally).
+- **Rewards** (`/rewards`): points balance, redeemable rewards (deducts points), loyalty cards with stamps, transaction history. Stamps are added with a demo button that stands in for staff verification.
+- **Profile** (`/profile?tab=…`): reviews, photos, following, saved restaurants and dishes. Settings: Location sharing (clears the location in this session), Default city, Compact cards (shows more results per row in the Discover and Search list), Reset demo data.
 
-## Wallet integration (architecture)
+### Prototype (works for the demo, not the real thing)
 
-`lib/wallet.ts` defines `WalletProvider` with `createPass(card, restaurant)`. Implement it in a server route (`/api/wallet/apple`, `/api/wallet/google`), where pass signing keys live. The Rewards screen already calls the provider, so only the implementation changes.
+- **Map** (Discover, map view): a dependency-free SVG projection. It is labelled "Prototype map · not geographic" on screen and to assistive tech. Pins are approximate, not real geography.
+- **Wallet buttons** (Rewards): build a preview payload and show a message. No pass is signed, saved or installed.
+- **QR code** (Rewards → Show demo code): a decorative code. It cannot be scanned and does not verify anything. Scanning and staff verification are not implemented.
+- **Share** (restaurant page): uses the Web Share API, or copies the link to the clipboard where it is available.
+- **Feed comments**: work on screen only and are not saved. Comment authors are fixed demo names.
 
-## Known limitations (demo)
+### Not implemented
 
-- Map is a stylised, dependency-free projection of real coordinates. Swap in Mapbox or Google Maps behind `components/discover/MapView.tsx`.
-- Photos are hotlinked from Unsplash. The venue and dish names are fictional. Photo-to-dish pairing is editorial, not verified against each dish.
+- Notifications (Profile → Settings): the switch is disabled. It needs a notification service.
+- Edit profile: the button is disabled. Profile editing is not available.
+- Sign in, accounts, sign out (the button is disabled), and cloud sync.
+- Real wallet pass signing and installation.
+- Real QR scanning or staff verification.
+- Real maps (Mapbox, Google Maps, or similar).
+- Payments, delivery and checkout.
+- Daily Deals, campaigns, premium subscriptions, and native mobile apps.
+
+## Known limitations
+
+- All data is demo data. Venues and dishes are fictional. Photos are hotlinked from Unsplash, and photo-to-dish pairing is editorial, not checked against each dish.
+- Data lives in one browser's `localStorage`. Clearing site data resets the demo; "Reset demo data" in Profile does the same.
 - Open/closed status uses the viewer's local clock.
-- QR verification is a visual demo and cannot be scanned.
-- No authentication, no real payments, no delivery.
+- Map pins are approximate and the map is not geographic. Touch targets on pins are smaller than the recommended 44 × 44 px.
+- Pins cannot be moved between with arrow keys yet.
+- Location is used only on Discover (for the initial request) and Search (silently, if already granted). Changing the browser setting does not update the app until the next load or "Check again".
+- Feed comments are not persisted.
+
+## Architecture
+
+```
+app/                 Routes (App Router). Server components load data; client components handle interaction.
+components/
+  ui/                Primitives: Photo, Stars, Button, Icon, SegmentedControl, Toggle, Sheet, Toast, EmptyState …
+  layout/            AppShell: desktop top nav and mobile bottom nav
+  discover/          DiscoveryBrowser (shared by Discover and Search), FilterBar, LocationBar,
+                     LocationDetector, MapView (SVG prototype), ResultsHeading
+  restaurant/        RestaurantCard, RestaurantTabs, RestaurantActions, RestaurantStats, RestaurantHours
+  dish/              DishCard, DishReviews, DishSaveButton, DishStats
+  reviews/           ReviewComposer, ReviewCard, TargetReviews
+  feed/              FeedClient, PostCard
+  rewards/           RewardsClient, QrVerify (demo)
+  profile/           ProfileClient (tabs and settings)
+lib/
+  types.ts           Domain types (Restaurant, Dish, Post, Review, User …)
+  data/seed.ts       Demo data: 4 cities, 10 restaurants, 33 dishes, posts and users
+  repository.ts      Async data-access layer. The only place pages read data from.
+  store.tsx          Client state (follows, saves, likes, points, stamps, reviews), persisted to localStorage
+  discovery.ts       Pure filter and sort logic for restaurants and dishes
+  location.ts        Browser geolocation, nearest-city matching
+  geo.ts             Distance (haversine) and map projection
+  wallet.ts          Wallet provider interface (preview only, no signing)
+  qr.ts              Demo QR-style matrix (decorative)
+  images.ts          Photo registry
+  format.ts          Formatting and opening-hours helpers
+tests/e2e/           Playwright browser tests (mobile and desktop projects)
+playwright.config.ts Test configuration (base URL, Chromium path, web server)
+```
+
+Data flow: pages call `lib/repository.ts` on the server. Client components read and change state through `useAppStore()` (`lib/store.tsx`), which saves to `localStorage` after the page mounts.
+
+## Path to a real backend
+
+- Every read goes through `lib/repository.ts`, and every method is already `async`. A real data source would replace the method bodies and keep the signatures.
+- `lib/types.ts` maps closely to tables: restaurants, dishes, reviews, posts, comments, users, follows, saves, likes, reward transactions, loyalty cards and redeemable rewards. None of this exists yet.
+- Client mutations live in `lib/store.tsx`. They would become server actions or API calls, keeping the `useAppStore` hook.
+- The current user is `CURRENT_USER_ID` in `lib/data/seed.ts`. This would come from a session once auth exists.
+- Images: `lib/images.ts` is the single place to change photo URLs.
+- Wallet: `lib/wallet.ts` defines `createPass`. Signing would live in a server route, where the keys stay. The Rewards screen would not change.
+- Maps: `components/discover/MapView.tsx` is the only map component. A real map provider would replace it.
+
+No backend, authentication, database or payment code is included in this repository.

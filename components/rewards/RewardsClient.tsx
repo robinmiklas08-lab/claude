@@ -191,15 +191,19 @@ function WalletButton({ provider, restaurant }: { provider: WalletProvider; rest
       type="button"
       onClick={async () => {
         const payload = await provider.createPass(card, restaurant);
-        toast(`${provider.label}: pass prepared (${payload.stamps}/${payload.stampsForReward}) · signing not configured`);
+        toast(`${provider.label} preview only (${payload.stamps}/${payload.stampsForReward}) · pass is not signed or installed`);
       }}
+      aria-describedby={`wallet-${provider.id}-note`}
       className="flex items-center justify-between rounded-2xl border border-ink/15 bg-canvas px-5 py-4 text-left transition-colors hover:border-ink/40"
     >
       <span className="flex items-center gap-3">
         <Icon name="gift" size={18} className="text-accentText" />
         <span>
           <span className="block text-sm font-medium">{provider.label}</span>
-          <span className="block text-xs text-muted">{restaurant.name} card · demo</span>
+          <span className="block text-xs text-muted">
+            {restaurant.name} card ·{' '}
+            <span id={`wallet-${provider.id}-note`} className="font-medium text-accentText">prototype, not signed</span>
+          </span>
         </span>
       </span>
       <Icon name="chevron" size={18} className="text-muted" />

@@ -17,9 +17,9 @@ export function QrVerify({ restaurantName, restaurantId }: { restaurantName: str
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => { setVerified(false); setOpen(true); }}>
-        Show code
+        Show demo code
       </Button>
-      <Sheet open={open} onClose={() => setOpen(false)} title="Verify your visit">
+      <Sheet open={open} onClose={() => setOpen(false)} title="Demo visit check">
         <div className="flex flex-col items-center gap-5 text-center">
           <p className="text-sm text-muted">Show this at {restaurantName}. Staff scan it to confirm your visit and stamp your card.</p>
           <div className="rounded-3xl bg-white p-5 shadow-soft">

@@ -3,8 +3,8 @@
 import { cn } from '@/lib/cn';
 
 /**
- * Segmented tabs. Labels never wrap. With `scroll`, the row scrolls
- * horizontally on narrow screens instead of squeezing or clipping items.
+ * Segmented tabs. Labels never wrap inside a tab. With `wrapBelowMd`, tabs
+ * flow onto more than one row on narrow screens, so none are hidden off-edge.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -12,23 +12,23 @@ export function SegmentedControl<T extends string>({
   onChange,
   label,
   className,
-  scroll = false,
+  wrapBelowMd = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   label: string;
   className?: string;
-  /** Scroll horizontally below md, for tab sets that may not fit a phone width. */
-  scroll?: boolean;
+  /** Below md, tabs wrap onto extra rows instead of overflowing the screen edge. */
+  wrapBelowMd?: boolean;
 }) {
   return (
     <div
       role="tablist"
       aria-label={label}
       className={cn(
-        'rounded-full bg-card p-1',
-        scroll ? 'flex max-w-full overflow-x-auto scrollbar-none md:inline-flex md:overflow-visible' : 'inline-flex',
+        'bg-card p-1',
+        wrapBelowMd ? 'flex flex-wrap rounded-3xl md:inline-flex md:rounded-full' : 'inline-flex rounded-full',
         className,
       )}
     >
@@ -42,7 +42,8 @@ export function SegmentedControl<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={cn(
-              'h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[13px] font-medium transition-all',
+              'h-9 whitespace-nowrap rounded-full text-[13px] font-medium transition-all',
+              wrapBelowMd ? 'flex-1 px-2 text-[12px] md:flex-none md:px-4 md:text-[13px]' : 'shrink-0 px-4',
               active ? 'bg-ink text-canvas shadow-soft' : 'text-muted hover:text-ink',
             )}
           >

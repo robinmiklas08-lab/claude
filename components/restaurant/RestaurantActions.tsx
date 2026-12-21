@@ -11,13 +11,26 @@ export function RestaurantActions({ restaurantId, name }: { restaurantId: string
 
   const share = async () => {
     const url = typeof window !== 'undefined' ? window.location.href : '';
-    try {
-      if (navigator.share) await navigator.share({ title: name, url });
-      else await navigator.clipboard.writeText(url);
-      toast('Link ready to share');
-    } catch {
-      toast('Could not share right now');
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: name, url });
+        toast('Shared');
+      } catch (err) {
+        // The user closing the share sheet is not an error.
+        if (!(err instanceof DOMException && err.name === 'AbortError')) toast('Sharing failed');
+      }
+      return;
     }
+    if (navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied to clipboard');
+      } catch {
+        toast('Could not copy the link');
+      }
+      return;
+    }
+    toast('Sharing is not available in this browser');
   };
 
   return (
