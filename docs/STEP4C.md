@@ -81,7 +81,7 @@ start. If it is allowed but the URL or key is missing, it fails instead of guess
 |---|---|
 | `/`, `/search` | Ready |
 | `/restaurant/[slug]`, `/dish/[slug or id]` | Ready for catalogue data, with "No ratings yet", Demo and Unavailable labels. Reviews and posts have no backend; restaurants show "0 followers" |
-| `/feed`, `/rewards` | Open, but have no posts, loyalty cards or rewards. The wallet preview on `/rewards` names the first restaurant in the catalogue, although there is no card. **`/rewards` answers HTTP 500 when no restaurant is published** ([section 7](#7-known-problems-and-remaining-risks)) |
+| `/feed`, `/rewards` | Open, but have no posts, loyalty cards or rewards. No restaurant has a loyalty programme, so `/rewards` says "No wallet cards yet" instead of showing wallet buttons |
 | `/profile` | Works as a guest profile: activity from this browser only, no account |
 
 ## 3. Test suites
@@ -91,7 +91,7 @@ start. If it is allowed but the URL or key is missing, it fails instead of guess
 | Types | `npm run lint` | nothing | – |
 | Unit | `npm run test:unit` | loopback only | 208 (84 for the guard) |
 | Demo | `npm run test:e2e:build` | the app on demo data; the browser also loads Unsplash and Google Fonts | 87, and 1 skipped |
-| Stub | `npm run test:e2e:stub` | a local stand-in for Supabase with a fake key; the browser also loads Google Fonts | 217, and 1 skipped |
+| Stub | `npm run test:e2e:stub` | a local stand-in for Supabase with a fake key; the browser also loads Google Fonts | 223, and 1 skipped |
 | **Live** | see [section 5](#5-running-the-live-test-on-development) | **RESTO Development, read-only** | 142 |
 
 - Browser suites run at 390 px and 1440 px. The skipped tests are deliberate: each applies to one size only.
@@ -275,13 +275,13 @@ the Playwright config.
 
 | Problem | Effect | When |
 |---|---|---|
-| `/rewards` answers HTTP 500 in Supabase mode when there are cities but no published restaurant | The Rewards page does not open. Demo mode is not affected | Not scheduled yet |
-| Feed and rewards pages are not adapted | Empty sections; a wallet preview without a card | Later step |
+| Feed and rewards pages are not adapted | Empty sections | Later step |
 | Restaurant pages show "0 followers" | Followers are not counted yet, so this is not a real number | Later step |
 | React error #418 (a hydration mismatch) appears now and then on dish pages | Cause unknown | To be investigated separately |
 
 Solved in Step 4D: the `/profile` error, "0.0" for unrated items, missing Demo labels on detail pages, and mixed demo and
-Supabase data after a mode change. A separate CDN can still serve old pages until its cache is cleared ([STEP4D.md](STEP4D.md)).
+Supabase data after a mode change. Solved in Step 5B: `/rewards` answered HTTP 500 without a published restaurant, and its wallet
+buttons failed silently for a restaurant without a loyalty programme. A separate CDN can still serve old pages until its cache is cleared ([STEP4D.md](STEP4D.md)).
 
 **Not verified yet**
 

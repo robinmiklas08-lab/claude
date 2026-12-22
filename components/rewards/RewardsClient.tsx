@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -29,6 +30,8 @@ export function RewardsClient({
   const restaurantsById = useMemo(() => new Map(restaurants.map((r) => [r.id, r])), [restaurants]);
   const tier = [...TIERS].reverse().find((t) => state.points >= t.min) ?? TIERS[0];
   const next = TIERS.find((t) => t.min > state.points);
+  // A pass needs a loyalty programme. Supabase mode has none yet, and there may be no restaurants at all.
+  const walletRestaurant = restaurants.find((restaurant) => restaurant.loyalty);
   const progress = next ? ((state.points - tier.min) / (next.min - tier.min)) * 100 : 100;
 
   return (
@@ -120,11 +123,15 @@ export function RewardsClient({
       <div className="grid gap-10 lg:grid-cols-[1fr_1.2fr]">
         <section className="flex flex-col gap-6">
           <SectionHeader eyebrow="Wallet" title="Keep it in your pocket" description="Save a card to Apple or Google Wallet for quick scanning at the door." />
-          <div className="flex flex-col gap-3">
-            {WALLET_PROVIDERS.map((p) => (
-              <WalletButton key={p.id} provider={p} restaurant={restaurants[0]} />
-            ))}
-          </div>
+          {walletRestaurant ? (
+            <div className="flex flex-col gap-3">
+              {WALLET_PROVIDERS.map((p) => (
+                <WalletButton key={p.id} provider={p} restaurant={walletRestaurant} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="No wallet cards yet" body="They will appear here when a restaurant offers a loyalty card." />
+          )}
         </section>
 
         <section className="flex flex-col gap-6">

@@ -118,8 +118,6 @@ contains only the two modes, never a key or URL.
 
 **Known problems**
 
-- `/rewards` answers HTTP 500 when there are cities but no published restaurant. The wallet buttons in
-  `components/rewards/RewardsClient.tsx` expect at least one. Reproduced against the local stand-in; not fixed.
 - React error #418 (a hydration mismatch) appears now and then on dish pages. The cause is not known; to be investigated separately.
 
 ## 6. Tests
@@ -128,6 +126,7 @@ contains only the two modes, never a key or URL.
 |---|---|
 | `tests/e2e-supabase/profile.spec.ts` | guest header, all five tabs, local activity, settings, reset |
 | `tests/e2e-supabase/detail-pages.spec.ts` | ratings, labels, "Guest", city names in the header |
+| `tests/e2e-supabase/rewards.spec.ts` | `/rewards` without restaurants, without a loyalty card, and with one (Step 5B) |
 | `tests/e2e-supabase/mode-lock.spec.ts` | a Supabase build refuses demo mode |
 | `tests/e2e/mode-lock.spec.ts` | a demo build refuses Supabase mode, and still starts when Supabase is not permitted |
 | `tests/e2e/restaurant-dish.spec.ts` | demo detail pages show none of the new labels |
