@@ -157,6 +157,11 @@ export function DiscoveryBrowser({
     </label>
   );
 
+  // Nothing published yet (Supabase mode). Not a filter result, so there is nothing to clear.
+  if (data.restaurants.length === 0) {
+    return <EmptyState title="No restaurants yet" body="Restaurants will appear here as soon as they are published." />;
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {searchInput}
@@ -264,7 +269,9 @@ export function DiscoveryBrowser({
         ))}
 
       {mode === 'dishes' &&
-        (dishResults.length ? (
+        (data.dishes.length === 0 ? (
+          <EmptyState title="No dishes yet" body="Dishes will appear here once restaurants add their menus." />
+        ) : dishResults.length ? (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-6 xl:grid-cols-4">
             {dishResults.map((d) => {
               const rest = restaurantsById.get(d.restaurantId);

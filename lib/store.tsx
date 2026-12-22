@@ -28,6 +28,7 @@ import {
 } from '@/lib/location';
 import type { City, Dish, LoyaltyCard, RedeemableReward, Restaurant, Review, ReviewTarget, RewardTransaction } from '@/lib/types';
 import { rateDish, rateRestaurant } from '@/lib/ratings';
+import type { DataSource } from '@/lib/config';
 
 /**
  * Client-side app state for the demo. Persisted to localStorage.
@@ -62,7 +63,11 @@ export interface AppState {
   settings: { notifications: boolean; locationSharing: boolean; compactCards: boolean };
 }
 
-const STORAGE_KEY = 'resto:state:v1';
+/** Demo and Supabase mode never share browser storage: each mode reads and writes only its own key. */
+export const STORAGE_KEYS: Record<DataSource, string> = {
+  demo: 'resto:state:v1',
+  supabase: 'resto:state:supabase:v1',
+};
 
 const DEFAULT_STATE: AppState = {
   hydrated: false,
@@ -83,6 +88,28 @@ const DEFAULT_STATE: AppState = {
   userReviews: [],
   settings: { notifications: true, locationSharing: true, compactCards: false },
 };
+
+/**
+ * Starting state per data source. Demo is the built-in demo state, unchanged.
+ * Supabase mode starts empty: no demo saves, follows, points, loyalty cards or reviews.
+ */
+export function initialState(dataSource: DataSource, cities: City[]): AppState {
+  if (dataSource === 'demo') return DEFAULT_STATE;
+  return {
+    ...DEFAULT_STATE,
+    citySlug: cities[0]?.slug ?? '',
+    followingRestaurants: [],
+    followingUsers: [],
+    savedRestaurants: [],
+    savedDishes: [],
+    likedPosts: [],
+    bookmarkedPosts: [],
+    points: 0,
+    transactions: [],
+    loyalty: [],
+    userReviews: [],
+  };
+}
 
 type ToggleKey = 'followingRestaurants' | 'followingUsers' | 'savedRestaurants' | 'savedDishes' | 'likedPosts' | 'bookmarkedPosts';
 
@@ -183,6 +210,9 @@ export interface ReviewInput {
 interface StoreValue {
   state: AppState;
   cities: City[];
+  dataSource: DataSource;
+  /** The localStorage key this mode uses. */
+  storageKey: string;
   toggleFollowRestaurant: (id: string) => void;
   toggleFollowUser: (id: string) => void;
   toggleSavedRestaurant: (id: string) => void;
@@ -209,8 +239,9 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-export function AppStoreProvider({ children, cities }: { children: ReactNode; cities: City[] }) {
-  const [state, dispatch] = useReducer(reducer, DEFAULT_STATE);
+export function AppStoreProvider({ children, cities, dataSource = 'demo' }: { children: ReactNode; cities: City[]; dataSource?: DataSource }) {
+  const storageKey = STORAGE_KEYS[dataSource];
+  const [state, dispatch] = useReducer(reducer, undefined, () => initialState(dataSource, cities));
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   // Latest state for async callbacks (a location request can outlive a settings change).
@@ -220,7 +251,7 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
   // Hydrate from localStorage after mount (avoids SSR mismatch).
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(storageKey);
       dispatch({ type: 'hydrate', state: raw ? (JSON.parse(raw) as Partial<AppState>) : {} });
     } catch {
       dispatch({ type: 'hydrate', state: {} });
@@ -247,11 +278,11 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
       settings: state.settings,
     };
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(persist));
+      window.localStorage.setItem(storageKey, JSON.stringify(persist));
     } catch {
       /* storage full or disabled: ignore in demo */
     }
-  }, [state]);
+  }, [state, storageKey]);
 
   const toast = useCallback((message: string) => {
     setToastMessage(message);
@@ -268,9 +299,10 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
         dispatch({ type: 'setLocationDenied', denied: false });
         dispatch({ type: 'setUserCoords', coords: result.coords });
         dispatch({ type: 'setLocationStatus', status: 'granted' });
-        const match = matchCity(cities, result.coords);
+        // No cities (Supabase mode before any city is published): nothing to match.
+        const match = cities.length ? matchCity(cities, result.coords) : null;
         // Only auto-select inside our area. The reducer ignores this if the user chose a city manually.
-        if (match.inArea) dispatch({ type: 'setCity', slug: match.city.slug, source: 'auto' });
+        if (match?.inArea) dispatch({ type: 'setCity', slug: match.city.slug, source: 'auto' });
       } else if (result.status === 'denied') {
         dispatch({ type: 'setUserCoords', coords: null });
         dispatch({ type: 'setLocationDenied', denied: true });
@@ -381,6 +413,8 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
     () => ({
       state,
       cities,
+      dataSource,
+      storageKey,
       toggleFollowRestaurant: (id) => dispatch({ type: 'toggle', key: 'followingRestaurants', id }),
       toggleFollowUser: (id) => dispatch({ type: 'toggle', key: 'followingUsers', id }),
       toggleSavedRestaurant: (id) => dispatch({ type: 'toggle', key: 'savedRestaurants', id }),
@@ -432,7 +466,7 @@ export function AppStoreProvider({ children, cities }: { children: ReactNode; ci
       toast,
       toastMessage,
     }),
-    [state, cities, toast, toastMessage, detectLocation, ensureLocation, setSetting],
+    [state, cities, dataSource, storageKey, toast, toastMessage, detectLocation, ensureLocation, setSetting],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

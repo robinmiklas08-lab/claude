@@ -215,7 +215,7 @@ function FollowUserButton({ userId }: { userId: string }) {
 }
 
 function SettingsPanel({ cities }: { cities: City[] }) {
-  const { state, setCity, setSetting, toast } = useAppStore();
+  const { state, setCity, setSetting, toast, storageKey } = useAppStore();
   const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string; unavailable?: string }[] = [
     {
       key: 'notifications',
@@ -280,7 +280,7 @@ function SettingsPanel({ cities }: { cities: City[] }) {
           <Button
             variant="outline"
             onClick={() => {
-              window.localStorage.removeItem('resto:state:v1');
+              window.localStorage.removeItem(storageKey);
               window.location.reload();
             }}
           >

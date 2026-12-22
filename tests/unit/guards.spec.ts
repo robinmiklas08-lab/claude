@@ -48,6 +48,25 @@ test('only lib/repository.ts wires the Supabase repository and the public client
   expect(importers(/from '@\/lib\/supabase\/public'/)).toEqual(['lib/data/supabase-repository.ts', 'lib/repository.ts']);
 });
 
+test('browser storage keys live only in lib/store.tsx (STORAGE_KEYS) and are used through the store', () => {
+  const literal = sourceFiles.filter((f) => /['"`]resto:state:/.test(read(f))).map(rel);
+  expect(literal).toEqual(['lib/store.tsx']);
+  expect(read(path.join(ROOT, 'lib/store.tsx')).match(/resto:state:/g)).toHaveLength(2);
+});
+
+test('the root layout only goes dynamic in Supabase mode, and a global error page exists', () => {
+  const layout = read(path.join(ROOT, 'app/layout.tsx'));
+  expect(layout.match(/connection\(\)/g)).toHaveLength(1);
+  expect(layout).toMatch(/if \(dataSource === 'supabase'\) await connection\(\);/);
+  expect(layout).not.toMatch(/catch\s*[({]/); // a failing city load must reach global-error, never be swallowed or replaced by demo data
+  const globalError = read(path.join(ROOT, 'app/global-error.tsx'));
+  expect(globalError).toMatch(/^'use client';/);
+  expect(globalError).toMatch(/<html[\s>]/);
+  expect(globalError).toMatch(/<body[\s>]/);
+  expect(globalError).toMatch(/import '\.\/globals\.css';/);
+  expect(fs.existsSync(path.join(ROOT, 'app/error.tsx'))).toBe(true);
+});
+
 test('the service-role key is read only in lib/supabase/admin.ts and never exposed to the client', () => {
   const files = [...sourceFiles, ...EXTRA_FILES.map((f) => path.join(ROOT, f))].filter((f) => fs.existsSync(f));
   const readers = files.filter((f) => /SUPABASE_SERVICE_ROLE_KEY/.test(read(f)) && !/\.(md|example)$/.test(f)).map(rel);

@@ -1,8 +1,11 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { connection } from 'next/server';
 import { AppShell } from '@/components/layout/AppShell';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Toast } from '@/components/ui/Toast';
 import { AppStoreProvider } from '@/lib/store';
+import { getDataSource } from '@/lib/config';
 import { repo } from '@/lib/repository';
 import './globals.css';
 
@@ -19,6 +22,11 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  const dataSource = getDataSource();
+  // Supabase mode renders per request (the 60 s data cache keeps it cheap) so `next build` never needs a database.
+  // Demo mode skips this and stays static.
+  if (dataSource === 'supabase') await connection();
+  // A failure here throws and is shown by app/global-error.tsx. There is no demo fallback.
   const cities = await repo.listCities();
   return (
     <html lang="en">
@@ -31,8 +39,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         />
       </head>
       <body className="font-sans antialiased">
-        <AppStoreProvider cities={cities}>
-          <AppShell>{children}</AppShell>
+        <AppStoreProvider cities={cities} dataSource={dataSource}>
+          <AppShell>
+            {cities.length === 0 ? (
+              <EmptyState title="No cities yet" body="No city has been published yet. Please check back soon." />
+            ) : (
+              children
+            )}
+          </AppShell>
           <Toast />
         </AppStoreProvider>
       </body>
