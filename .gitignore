@@ -1,5 +1,9 @@
 node_modules
 .next
+.next-stub
+.next-live
+tsconfig-stub.json
+tsconfig-live.json
 out
 next-env.d.ts
 *.tsbuildinfo
