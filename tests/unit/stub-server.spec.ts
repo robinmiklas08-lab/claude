@@ -180,3 +180,78 @@ test.describe('launcher safety', () => {
     expect(fs.existsSync(path.join(ROOT, 'playwright.config.ts'))).toBe(true);
   });
 });
+
+test.describe('Auth stand-in', () => {
+  const post = (path: string, body: object) => fetch(`${stub.url}/auth/v1/${path}`, { method: 'POST', headers: { ...KEY_HEADERS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const authLog = async () => (await (await get('/__authlog')).json()) as { requests: string[]; flags: string[] };
+
+  test('is off by default: a request to Auth is flagged like any unknown request', async () => {
+    expect((await post('otp', { email: 'tester@example.test' })).status).toBe(404);
+    expect((await log()).flags.map((f) => f.reason)).toContain('unknown-table');
+  });
+
+  test('when on, refuses sign-ups and unknown calls loudly, and __reset switches it off', async () => {
+    await get('/__auth?enabled=1');
+    expect((await post('otp', { email: 'new@example.test', create_user: true })).status).toBe(422);
+    await post('signup', {});
+    expect((await authLog()).flags).toEqual(['sign-up-allowed', 'unknown POST signup']);
+    expect((await log()).flags).toEqual([]);
+    await get('/__reset');
+    expect(await authLog()).toMatchObject({ requests: [], flags: [] });
+    expect((await post('otp', {})).status).toBe(404);
+  });
+
+  test.describe('refresh tokens follow the rules of supabase/auth', () => {
+    type Session = { access_token: string; refresh_token: string; error_code?: string };
+    const start = async () => (await (await get('/__auth?enabled=1&session=60')).json()) as Session;
+    const refresh = async (token: string) => (await (await post('token?grant_type=refresh_token', { refresh_token: token })).json()) as Session;
+
+    test('the newest token rotates; parallel requests with one token all get the same next one', async () => {
+      const first = await start();
+      const answers = await Promise.all([1, 2, 3].map(() => refresh(first.refresh_token)));
+      expect(new Set(answers.map((a) => a.refresh_token)).size).toBe(1);
+      expect(answers[0].refresh_token).not.toBe(first.refresh_token);
+      expect(new Set(answers.map((a) => a.access_token)).size).toBe(3); // each with an access token of its own
+    });
+
+    test('one step old: accepted however late, because its answer was probably lost', async () => {
+      const first = await start();
+      const second = await refresh(first.refresh_token);
+      await get('/__auth?age=3600');
+      expect((await refresh(first.refresh_token)).refresh_token).toBe(second.refresh_token);
+    });
+
+    test('two steps old: accepted within 10 seconds, afterwards the whole session ends', async () => {
+      const first = await start();
+      const third = await refresh((await refresh(first.refresh_token)).refresh_token);
+      await get('/__auth?age=8');
+      expect((await refresh(first.refresh_token)).refresh_token).toBe(third.refresh_token);
+      await get('/__auth?age=11');
+      expect((await refresh(first.refresh_token)).error_code).toBe('refresh_token_already_used');
+      expect((await refresh(third.refresh_token)).error_code).toBe('refresh_token_not_found');
+    });
+
+    test('"late" rotates at once and only the answer waits; "times" limits it to the next request', async () => {
+      const first = await start();
+      await get('/__auth?mode=late&only=token&ms=600&times=1');
+      const started = Date.now();
+      const slow = refresh(first.refresh_token).then((a) => ({ ...a, after: Date.now() - started }));
+      await expect.poll(async () => (await authLog()).requests).toContain('POST token');
+      const quick = await refresh(first.refresh_token); // one step old already
+      expect(Date.now() - started).toBeLessThan(500);
+      const late = await slow;
+      expect(late.after).toBeGreaterThanOrEqual(590);
+      expect(late.refresh_token).toBe(quick.refresh_token);
+    });
+
+    test('a sign-out ends the session, but not with an expired access token; the log holds no secrets', async () => {
+      const logout = (token: string) => fetch(`${stub.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { ...KEY_HEADERS, authorization: `Bearer ${token}` } });
+      const expired = (await (await get('/__auth?enabled=1&session=-5')).json()) as Session;
+      expect((await logout(expired.access_token)).status).toBe(403);
+      const renewed = await refresh(expired.refresh_token);
+      expect((await logout(renewed.access_token)).status).toBe(204);
+      expect((await refresh(renewed.refresh_token)).error_code).toBe('refresh_token_not_found');
+      expect(JSON.stringify(await authLog())).not.toMatch(/eyJ|stub-refresh|@/);
+    });
+  });
+});

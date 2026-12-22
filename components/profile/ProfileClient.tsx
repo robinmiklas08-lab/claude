@@ -20,6 +20,13 @@ import type { City, Dish, Post, Restaurant, Review, User } from '@/lib/types';
 
 type Tab = 'reviews' | 'photos' | 'following' | 'saved' | 'settings';
 
+/** Sign-in state for the Settings tab. `unavailable`: Auth did not answer, so nobody knows; the visitor is not signed out. */
+interface Account {
+  status: 'guest' | 'signed-in' | 'unavailable';
+  email: string | null;
+  signOut: () => Promise<void>;
+}
+
 export function ProfileClient({
   me,
   seedReviews,
@@ -29,8 +36,9 @@ export function ProfileClient({
   users,
   cities,
   initialTab,
+  account,
 }: {
-  /** The signed-in user, or null for a guest (Supabase mode, where accounts do not exist yet). */
+  /** The demo user, or null in Supabase mode, where profiles are not connected yet. */
   me: User | null;
   seedReviews: Review[];
   posts: Post[];
@@ -39,6 +47,8 @@ export function ProfileClient({
   users: User[];
   cities: City[];
   initialTab: Tab;
+  /** Null while sign-in is switched off (always so in demo mode). */
+  account: Account | null;
 }) {
   const { state } = useAppStore();
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -183,7 +193,7 @@ export function ProfileClient({
         </div>
       )}
 
-      {tab === 'settings' && <SettingsPanel cities={cities} />}
+      {tab === 'settings' && <SettingsPanel cities={cities} account={account} />}
     </div>
   );
 }
@@ -215,7 +225,13 @@ function FollowUserButton({ userId }: { userId: string }) {
   );
 }
 
-function SettingsPanel({ cities }: { cities: City[] }) {
+const ACCOUNT_TEXT: Record<Account['status'], string> = {
+  guest: 'Your activity is stored in this browser only. You can sign in, but cloud sync isn’t available yet.',
+  'signed-in': 'Your activity is still stored in this browser only, and it stays here when you sign out.',
+  unavailable: 'We can’t check your sign-in right now. You haven’t been signed out: reload the page in a moment.',
+};
+
+function SettingsPanel({ cities, account }: { cities: City[]; account: Account | null }) {
   const { state, setCity, setSetting, toast, storageKey, dataSource } = useAppStore();
   const isDemo = dataSource === 'demo';
   const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string; unavailable?: string }[] = [
@@ -275,8 +291,13 @@ function SettingsPanel({ cities }: { cities: City[] }) {
 
       <section className="flex flex-col gap-4 rounded-3xl bg-card p-5 md:p-6">
         <h2 className="font-serif text-xl">Account</h2>
+        {account?.status === 'signed-in' && (
+          <p className="text-sm">Signed in as <span className="break-all font-medium">{account.email || 'your account'}</span></p>
+        )}
         <p className="text-sm text-muted">
-          {isDemo
+          {account
+            ? ACCOUNT_TEXT[account.status]
+            : isDemo
             ? 'Demo mode. Your activity is stored in this browser only. Sign-in and cloud sync arrive with Supabase Auth.'
             : 'Your activity is stored in this browser only. Sign-in and cloud sync aren’t available yet.'}
         </p>
@@ -290,9 +311,21 @@ function SettingsPanel({ cities }: { cities: City[] }) {
           >
             {isDemo ? 'Reset demo data' : 'Reset local data'}
           </Button>
-          <Button variant="ghost" disabled>
-            <Icon name="lock" size={16} /> Sign out
-          </Button>
+          {account?.status === 'guest' ? (
+            <Link href="/sign-in" className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-medium text-canvas transition-colors hover:bg-ink/85">
+              Sign in
+            </Link>
+          ) : account ? (
+            <form action={account.signOut}>
+              <Button type="submit" variant="ghost">
+                <Icon name="lock" size={16} /> Sign out
+              </Button>
+            </form>
+          ) : (
+            <Button variant="ghost" disabled>
+              <Icon name="lock" size={16} /> Sign out
+            </Button>
+          )}
         </div>
       </section>
     </div>

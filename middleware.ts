@@ -1,15 +1,41 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { AUTH_UNAVAILABLE_HEADER, isAuthEnabled, isSessionCookie, usesSession } from '@/lib/auth/config';
+import { readAuthState, type CookieToSet } from '@/lib/auth/session';
 
 /**
- * Step 1 stub. Passes every request through unchanged.
+ * Refreshes the Supabase session, because a page cannot write cookies while it renders. Only for a visitor with a session
+ * cookie, only on the pages that use it, and only when sign-in is switched on. Every other request passes through unchanged.
  *
- * Session refresh for Supabase Auth is added in Step 5, gated on
- * RESTO_DATA_SOURCE. Until then this must stay a no-op so the guest
- * experience is untouched.
+ * Keep this file even without sign-in: the build mode lock (instrumentation.ts) also runs here.
  */
-export function middleware(_request: NextRequest) {
-  return NextResponse.next();
+export async function middleware(request: NextRequest) {
+  if (!isAuthEnabled(process.env) || !usesSession(request.nextUrl.pathname) || !request.cookies.getAll().some((c) => isSessionCookie(c.name))) {
+    return NextResponse.next();
+  }
+
+  const changed: CookieToSet[] = [];
+  const noStore: Record<string, string> = {};
+  const state = await readAuthState({
+    getAll: () => request.cookies.getAll(),
+    setAll(cookies, headers) {
+      for (const { name, value, options } of cookies) {
+        // The page that renders next must see the new session too.
+        if (options.maxAge === 0) request.cookies.delete(name);
+        else request.cookies.set(name, value);
+      }
+      changed.push(...cookies);
+      Object.assign(noStore, headers);
+    },
+  });
+
+  const headers = new Headers(request.headers);
+  headers.delete(AUTH_UNAVAILABLE_HEADER);
+  if (state.status === 'unavailable') headers.set(AUTH_UNAVAILABLE_HEADER, '1');
+  const response = NextResponse.next({ request: { headers } });
+  for (const { name, value, options } of changed) response.cookies.set(name, value, options);
+  for (const [name, value] of Object.entries(noStore)) response.headers.set(name, value);
+  return response;
 }
 
 export const config = {

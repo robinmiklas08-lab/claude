@@ -89,6 +89,23 @@ test('no hardcoded Supabase host or project reference', () => {
   expect(offenders).toEqual([]);
 });
 
+test('sign-in stays on the server, creates no accounts and never trusts an unverified session', () => {
+  const code = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const files = [...sourceFiles, path.join(ROOT, 'middleware.ts')];
+  const using = (pattern: RegExp) => files.filter((f) => pattern.test(code(f))).map(rel).sort();
+  expect(using(/lib\/supabase\/browser/)).toEqual([]); // the browser client would need tokens that scripts can read
+  expect(using(/createServerClient/)).toEqual(['lib/auth/session.ts']); // the only place that sets cookie options and time limits
+  expect(using(/\.auth\.|\bauth\.(?!user|status)\w+\(/)).toEqual(['lib/auth/actions.ts', 'lib/auth/session.ts']);
+  expect(using(/getSession\(|signUp\(|signInAnonymously\(|auth\.admin|shouldCreateUser: true/)).toEqual([]);
+  expect(code(path.join(ROOT, 'lib/auth/actions.ts')).match(/signInWithOtp\(/g)).toHaveLength(1);
+  expect(code(path.join(ROOT, 'lib/auth/actions.ts'))).toContain('shouldCreateUser: false');
+  // Every action checks the switch first, because a server action can be called without opening its page.
+  const actions = code(path.join(ROOT, 'lib/auth/actions.ts')).split(/export async function /).slice(1);
+  expect(actions.map((a) => a.slice(0, a.indexOf('(')))).toEqual(['requestCode', 'confirmCode', 'confirmLink', 'signOut']);
+  for (const action of actions) expect(action).toMatch(/^[^{]*(\{[^}]*\}[^{]*)?\{\s*requireAuth\(\);/);
+  expect(using(/NEXT_PUBLIC_\w*AUTH/)).toEqual([]);
+});
+
 // Import graph: nothing a 'use client' file reaches may be server-only or the data layer.
 function resolveImport(from: string, spec: string): string | null {
   let base: string;
@@ -120,7 +137,7 @@ test('client bundles never reach server-only code or the data layer', () => {
   expect(clientFiles.length).toBeGreaterThan(10);
   const forbiddenFiles = new Set([
     'lib/repository.ts', 'lib/supabase/server.ts', 'lib/supabase/admin.ts', 'lib/supabase/public.ts', 'lib/browser-data.ts',
-    'lib/data/supabase-repository.ts',
+    'lib/data/supabase-repository.ts', 'lib/auth/session.ts', 'lib/auth/actions.ts',
   ]);
   const forbiddenPackages = new Set(['server-only', 'next/headers', '@supabase/supabase-js']);
   const problems: string[] = [];

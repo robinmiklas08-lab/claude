@@ -116,7 +116,7 @@ Not covered by this suite: location permission flows, the full filter and map in
 
 - Notifications (Profile → Settings): the switch is disabled. It needs a notification service.
 - Edit profile: the button is disabled. Profile editing is not available.
-- Sign in, accounts, sign out (the button is disabled), and cloud sync.
+- Accounts and cloud sync. Sign-in by e-mail exists for Supabase mode, but it is switched off and not connected to a real project ([docs/STEP5B.md](docs/STEP5B.md)).
 - Real wallet pass signing and installation.
 - Real QR scanning or staff verification.
 - Real maps (Mapbox, Google Maps, or similar).
@@ -153,7 +153,8 @@ lib/
   config.ts          Chooses the data source (demo or Supabase) and compares it with the build
   repository.ts      Async data-access layer. The only place pages read data from.
   data/              Demo and Supabase repositories, column lists and row mappers
-  supabase/          Supabase clients. Only public.ts (anon, read-only) is in use.
+  supabase/          Supabase clients: public.ts reads the catalogue, server.ts gives pages the sign-in state
+  auth/              Sign-in, sessions and sign-out on the server (off by default)
   store.tsx          Client state (follows, saves, likes, points, stamps, reviews), persisted to localStorage
   discovery.ts       Pure filter and sort logic for restaurants and dishes
   location.ts        Browser geolocation, nearest-city matching
@@ -168,8 +169,9 @@ tests/e2e-supabase/  Browser tests in Supabase mode against a local stand-in
 tests/e2e-live/      Live Guard and read-only tests for the Development project
 docs/STEP4C.md       Supabase mode, test suites, Live Guard and live-test instructions
 docs/STEP4D.md       Guest profile, detail pages, build mode lock and its limits
+docs/STEP5B.md       Sign-in by e-mail: switch, behaviour, Supabase settings, limits
 instrumentation.ts   Build mode lock: refuses to run a build in the other mode
-middleware.ts        Pass-through; Next.js also runs the build mode lock here, so keep the file
+middleware.ts        Refreshes a session when sign-in is on; Next.js also runs the build mode lock here, so keep the file
 playwright.config.ts Test configuration (base URL, Chromium path, web server)
 ```
 
@@ -185,4 +187,4 @@ Data flow: pages call `lib/repository.ts` on the server. Client components read 
 - Wallet: `lib/wallet.ts` defines `createPass`. Signing would live in a server route, where the keys stay. The Rewards screen would not change.
 - Maps: `components/discover/MapView.tsx` is the only map component. A real map provider would replace it.
 
-No authentication, payment or database write features are active.
+No payment or database write features are active. Sign-in is switched off by default.

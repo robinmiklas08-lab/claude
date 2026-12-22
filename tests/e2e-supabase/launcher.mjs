@@ -94,13 +94,13 @@ async function waitUntilReady(url, child, timeoutMs) {
  * Starts `next start` on the stub build. Clears Next's data cache first, so every start is a cold cache.
  * @returns {Promise<{ url: string, pid: number | undefined, stop: () => Promise<void>, logs: () => string }>}
  */
-export async function startApp({ port = APP_PORT, readyTimeoutMs = 60_000 } = {}) {
+export async function startApp({ port = APP_PORT, readyTimeoutMs = 60_000, auth = false } = {}) {
   if (!fs.existsSync(path.join(ROOT, STUB_DIST_DIR, 'BUILD_ID'))) {
     throw new Error(`No stub build found in ${STUB_DIST_DIR}. Run: npm run build:stub`);
   }
   await assertPortFree(port);
   fs.rmSync(path.join(ROOT, STUB_DIST_DIR, 'cache', 'fetch-cache'), { recursive: true, force: true });
-  const child = spawn(process.execPath, [NEXT_BIN, 'start', '-p', String(port), '-H', '127.0.0.1'], { cwd: ROOT, env: buildStubEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [NEXT_BIN, 'start', '-p', String(port), '-H', '127.0.0.1'], { cwd: ROOT, env: { ...buildStubEnv(), ...(auth ? { RESTO_AUTH_ENABLED: 'true' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (d) => (output += d));
   child.stderr.on('data', (d) => (output += d));

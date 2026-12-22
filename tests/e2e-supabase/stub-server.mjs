@@ -11,12 +11,19 @@
  *      GET /__reset                   -> clears the log, modes and ratings
  *      GET /__control?table=<t|*>&mode=<ok|empty|status|flaky|slow|drop>[&status=503][&ms=7000]
  *      GET /__control?rated=1|0       -> real-looking ratings on or off
+ *      GET /__auth?enabled=1[&mode=<ok|status|slow|late|drop>][&only=<token|verify|...>][&times=1][&status=503][&code=...][&ms=7000][&ttl=3600][&alg=HS256][&session=<ttl>][&age=<seconds>]
+ *                                     -> switches the Auth stand-in on (createAuthStub); __reset switches it off again.
+ *                                        slow: waits, then handles the request; late: handles it, then waits with the answer.
+ *                                        times: only the next N requests. age: every session was last refreshed that long ago.
+ *                                        While it is off, any Auth request is flagged like every other unknown request.
+ *      GET /__authlog                 -> {requests, flags} of the Auth stand-in; never a token, code or address
  *
  * Run standalone with `node tests/e2e-supabase/stub-main.mjs` (stops cleanly on SIGINT/SIGTERM). This module has no
  * import.meta so the unit tests can import it.
  */
+import crypto from 'node:crypto';
 import http from 'node:http';
-import { STUB_ANON_KEY, STUB_PORT } from './config.mjs';
+import { STUB_ANON_KEY, STUB_AUTH, STUB_PORT } from './config.mjs';
 import { applyRatings, createData } from './stub-data.mjs';
 
 const HOST = '127.0.0.1';
@@ -79,6 +86,165 @@ function sortRows(rows, order) {
 }
 
 /**
+ * Stand-in for Supabase Auth: only what the app uses, with fake accounts (config.mjs) and keys made at start-up.
+ * Refresh tokens follow internal/tokens/service.go of supabase/auth (the counter format). A refresh is handled in one go, like
+ * under the row lock there. The newest token rotates. An older one returns the newest token without rotating if it is one step
+ * old (its answer was probably lost) or if the last refresh was under 10 s ago (parallel requests). Otherwise it counts as
+ * stolen: the whole session ends, for the newest token too. Not modelled: the older token format, its upgrade and lock conflicts.
+ */
+const REUSE_INTERVAL_MS = 10_000; // Supabase's default
+
+function createAuthStub(json) {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const b64 = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+  const userId = (email) => `00000000-0000-4000-8000-${crypto.createHash('sha256').update(email).digest('hex').slice(0, 12)}`;
+  let state;
+  const reset = () => {
+    state = { enabled: false, rule: { mode: 'ok' }, ttl: 3600, alg: 'ES256', requests: [], flags: [], pending: new Map(), sessions: new Map() };
+  };
+  reset();
+
+  function createSession(email) {
+    const session = { id: crypto.randomUUID(), email, counter: 0, refreshedAt: Date.now() };
+    state.sessions.set(session.id, session);
+    return session;
+  }
+
+  /** A new access token with the newest refresh token. Earlier access tokens stay valid until they expire. */
+  function issue(session) {
+    const now = Math.floor(Date.now() / 1000);
+    const header = { alg: state.alg, typ: 'JWT', ...(state.alg === 'ES256' ? { kid: 'stub-key' } : {}) };
+    const claims = { sub: userId(session.email), email: session.email, role: 'authenticated', aud: 'authenticated', session_id: session.id, is_anonymous: false, iat: now, exp: now + state.ttl };
+    const head = `${b64(header)}.${b64(claims)}`;
+    const signature = state.alg === 'ES256'
+      ? crypto.sign('sha256', Buffer.from(head), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')
+      : crypto.createHmac('sha256', 'stub-secret').update(head).digest('base64url');
+    return {
+      access_token: `${head}.${signature}`, token_type: 'bearer', expires_in: state.ttl, expires_at: claims.exp,
+      refresh_token: `stub-refresh-${session.id}.${session.counter}`, user: user(session),
+    };
+  }
+  const user = (session) => ({
+    id: userId(session.email), aud: 'authenticated', role: 'authenticated', email: session.email, app_metadata: {}, user_metadata: {}, created_at: '2026-12-01T00:00:00Z',
+  });
+  const refuse = (res, status, code, message = code) => json(res, status, { code: status, error_code: code, msg: message });
+  /** The session of the access token, or the refusal that Supabase gives. */
+  function bearer(req, res) {
+    let claims;
+    try {
+      claims = JSON.parse(Buffer.from((req.headers.authorization ?? '').split('.')[1], 'base64url'));
+    } catch {
+      claims = { exp: 0 };
+    }
+    if (claims.exp * 1000 < Date.now()) return void refuse(res, 403, 'bad_jwt');
+    return state.sessions.get(claims.session_id) ?? void refuse(res, 403, 'session_not_found');
+  }
+
+  function refresh(res, token) {
+    const [id, counter] = String(token).replace('stub-refresh-', '').split('.');
+    const session = state.sessions.get(id);
+    if (!session) return refuse(res, 400, 'refresh_token_not_found', 'Invalid Refresh Token: Refresh Token Not Found');
+    const behind = session.counter - Number(counter);
+    if (behind === 0) session.counter++;
+    else if (behind !== 1 && Date.now() - session.refreshedAt >= REUSE_INTERVAL_MS) {
+      state.sessions.delete(id);
+      return refuse(res, 400, 'refresh_token_already_used', 'Invalid Refresh Token: Already Used');
+    }
+    session.refreshedAt = Date.now();
+    return json(res, 200, issue(session));
+  }
+
+  /** Everything happens at once, but the answer leaves `ms` later. */
+  const answerLate = (res, ms) => ({
+    writeHead(...head) { this.head = head; },
+    end(body) {
+      setTimeout(() => {
+        if (!res.destroyed) res.writeHead(...this.head).end(body);
+      }, ms);
+    },
+  });
+
+  function handle(req, res, url, body) {
+    const path = url.pathname.replace('/auth/v1/', '');
+    if (req.method === 'GET' && path === '.well-known/jwks.json') {
+      return json(res, 200, { keys: state.alg === 'ES256' ? [{ ...publicKey.export({ format: 'jwk' }), kid: 'stub-key', alg: 'ES256', use: 'sig', key_ops: ['verify'] }] : [] });
+    }
+    if (req.method === 'GET' && path === 'user') {
+      const session = bearer(req, res);
+      return session && json(res, 200, user(session));
+    }
+    if (req.method === 'POST' && path === 'otp') {
+      if (body.create_user !== false) state.flags.push('sign-up-allowed');
+      if (!STUB_AUTH.accounts.includes(body.email)) return refuse(res, 422, 'otp_disabled', 'Signups not allowed for otp');
+      if (state.pending.get(body.email) === 'limited') return refuse(res, 429, 'over_email_send_rate_limit');
+      state.pending.set(body.email, 'sent');
+      return json(res, 200, {});
+    }
+    if (req.method === 'POST' && path === 'verify') {
+      const byLink = body.token_hash !== undefined;
+      const email = byLink ? (body.type === 'invite' ? STUB_AUTH.accounts[1] : STUB_AUTH.accounts[0]) : body.email;
+      const hash = body.type === 'invite' ? STUB_AUTH.inviteHash : STUB_AUTH.linkHash;
+      const right = byLink ? body.token_hash === hash && state.pending.get(hash) !== 'used' : body.token === STUB_AUTH.code && state.pending.get(email) === 'sent';
+      if (!right) return refuse(res, 403, 'otp_expired', 'Token has expired or is invalid');
+      state.pending.set(byLink ? hash : email, 'used');
+      return json(res, 200, issue(createSession(email)));
+    }
+    if (req.method === 'POST' && path === 'token' && url.searchParams.get('grant_type') === 'refresh_token') {
+      return refresh(res, body.refresh_token);
+    }
+    if (req.method === 'POST' && path === 'logout') {
+      if (url.searchParams.get('scope') !== 'local') state.flags.push('sign-out-scope');
+      const session = bearer(req, res);
+      if (!session) return undefined;
+      state.sessions.delete(session.id);
+      res.writeHead(204);
+      return res.end();
+    }
+    state.flags.push(`unknown ${req.method} ${path}`);
+    return refuse(res, 404, 'not_found');
+  }
+
+  return {
+    reset,
+    get enabled() { return state.enabled; },
+    log: () => ({ requests: state.requests, flags: state.flags, sessions: state.sessions.size }),
+    control(url) {
+      const get = (name) => url.searchParams.get(name);
+      if (get('enabled') === '1') state.enabled = true;
+      if (get('mode')) state.rule = { mode: get('mode'), only: get('only'), status: Number(get('status') ?? 503), code: get('code') ?? 'unexpected_failure', ms: Number(get('ms') ?? 7000), times: Number(get('times') ?? Infinity) };
+      if (get('ttl')) state.ttl = Number(get('ttl'));
+      if (get('alg')) state.alg = get('alg');
+      if (get('limit')) state.pending.set(get('limit'), 'limited');
+      if (get('revoke')) state.sessions.clear();
+      if (get('age')) for (const s of state.sessions.values()) s.refreshedAt = Date.now() - Number(get('age')) * 1000;
+      if (!get('session')) return {};
+      // A ready-made session whose access token lives this many seconds; a negative number has expired already.
+      const session = createSession(STUB_AUTH.accounts[0]);
+      const usual = state.ttl;
+      state.ttl = Number(get('session'));
+      const issued = issue(session);
+      state.ttl = usual;
+      return issued;
+    },
+    async receive(req, res, url) {
+      const path = url.pathname.replace('/auth/v1/', '');
+      state.requests.push(`${req.method} ${path}`);
+      if (req.headers.apikey !== STUB_ANON_KEY) state.flags.push('unexpected-credential');
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const { mode, only, status, code, ms } = state.rule;
+      const applies = (!only || path === only) && state.rule.times > 0;
+      if (applies) state.rule.times--;
+      if (applies && mode === 'drop') return req.socket.destroy();
+      if (applies && mode === 'status') return refuse(res, status, code);
+      if (applies && mode === 'slow') await new Promise((resolve) => setTimeout(resolve, ms));
+      if (res.destroyed) return undefined;
+      return handle(req, applies && mode === 'late' ? answerLate(res, ms) : res, url, raw ? JSON.parse(raw) : {});
+    },
+  };
+}
+
+/**
  * @param {{ port?: number }} [options] port 0 picks a free one (tests).
  * @returns {Promise<{ url: string, port: number, address: string, close: () => Promise<void> }>}
  */
@@ -96,12 +262,15 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
     flakyUsed = new Set();
     requests = [];
     flags = [];
+    auth.reset();
   };
 
   const json = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
   };
+
+  const auth = createAuthStub(json);
 
   const flag = (reason, table, detail) => flags.push({ reason, table, ...(detail ? { detail } : {}) });
 
@@ -143,6 +312,14 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
       return json(res, 200, { ok: true });
     }
     if (url.pathname === '/__control') return control(url, res);
+    if (url.pathname === '/__auth') {
+      return json(res, 200, auth.control(url));
+    }
+    if (url.pathname === '/__authlog') return json(res, 200, auth.log());
+    if (auth.enabled && url.pathname.startsWith('/auth/v1/')) {
+      auth.receive(req, res, url).catch(() => req.socket.destroy());
+      return undefined;
+    }
     if (url.pathname === '/__log') {
       const hits = {};
       for (const r of requests) hits[r.table] = (hits[r.table] ?? 0) + 1;

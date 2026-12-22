@@ -1,6 +1,6 @@
-import { expect, test as base } from '@playwright/test';
+import { expect, test as base, type BrowserContext } from '@playwright/test';
 import { startApp, type AppProcess } from './launcher.mjs';
-import { STUB_ANON_KEY, STUB_URL } from './config.mjs';
+import { STUB_ANON_KEY, STUB_AUTH, STUB_URL } from './config.mjs';
 
 export interface StubLog {
   hits: Record<string, number>;
@@ -77,6 +77,54 @@ export const test = base.extend<{ stub: StubClient }, { appServer: AppServer }>(
       await appServer.restart();
     }
   },
+});
+
+/** Control client for the Auth stand-in. */
+export class AuthStub {
+  private async call(path: string): Promise<unknown> {
+    const res = await fetch(`${STUB_URL}${path}`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`stub ${path} -> ${res.status}`);
+    return res.json();
+  }
+  set(options: Record<string, string | number>) {
+    return this.call(`/__auth?${new URLSearchParams(Object.entries(options).map(([k, v]): [string, string] => [k, String(v)]))}`);
+  }
+  /** Signs the browser in without the form, with an access token that lives `ttl` seconds (negative: already expired). */
+  async giveSession(context: BrowserContext, ttl: number) {
+    const value = `base64-${Buffer.from(JSON.stringify(await this.set({ session: ttl }))).toString('base64url')}`;
+    await context.addCookies([{ name: 'sb-127-auth-token', value, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
+  }
+  async log() { return (await this.call('/__authlog')) as { requests: string[]; flags: string[]; sessions: number }; }
+}
+
+/**
+ * The same build with sign-in switched on, and the Auth stand-in. A separate app process: every other file of this suite runs
+ * with sign-in off, where any request to Auth is flagged. After each test nothing may be flagged and no secret logged.
+ */
+export const authTest = base.extend<{ auth: AuthStub }, { authApp: AppProcess }>({
+  authApp: [
+    async ({}, use) => {
+      const app = await startApp({ auth: true });
+      await use(app);
+      await app.stop();
+    },
+    { scope: 'worker', timeout: 120_000 },
+  ],
+  baseURL: async ({ authApp }, use) => { await use(authApp.url); },
+  auth: [
+    async ({ authApp }, use) => {
+      const stub = new StubClient();
+      await stub.reset();
+      const auth = new AuthStub();
+      await auth.set({ enabled: 1 });
+      await use(auth);
+      expect((await auth.log()).flags).toEqual([]);
+      await stub.expectNoFlags(); // the catalogue is still read as a guest, never with the visitor's token
+      expect(authApp.logs()).not.toMatch(new RegExp(`${STUB_ANON_KEY}|stub-refresh|eyJ|@example|${STUB_AUTH.code}|${STUB_AUTH.linkHash}`));
+      await stub.reset();
+    },
+    { auto: true },
+  ],
 });
 
 /** The fake key must never be printed by the app. */

@@ -1,0 +1,83 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+import { ACCOUNT_PATH, isAuthEnabled, SIGN_IN_TIMEOUT_MS } from '@/lib/auth/config';
+import { endSession, UNAVAILABLE, withAuth } from '@/lib/auth/session';
+import { requestCookieJar } from '@/lib/supabase/server';
+
+/** Sign-in by e-mail and sign-out (Step 5B-2B). Nothing here logs an address, a code or a token. */
+
+export interface SignInState {
+  step: 'email' | 'code';
+  email: string;
+  error?: string;
+  /** Changes with every code that is requested, so the form can restart its waiting time. */
+  sent: number;
+}
+
+const UNAVAILABLE_TEXT = 'Sign-in isn’t available right now. Please try again in a moment.';
+const TOO_MANY_TEXT = 'Too many attempts. Please wait a few minutes and try again.';
+
+function requireAuth() {
+  if (!isAuthEnabled(process.env)) throw new Error('Sign-in is switched off.');
+}
+
+const text = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === 'string' ? value.trim() : '';
+};
+
+/** Sends a code and a link. The answer is the same for every address, so nobody can find out who has an account. */
+export async function requestCode(previous: SignInState, form: FormData): Promise<SignInState> {
+  requireAuth();
+  const email = text(form, 'email').toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ...previous, step: 'email', email, error: 'Enter a valid email address.' };
+  }
+  // No account is ever created here. Nothing is written to the cookies: that would tell known and unknown addresses apart.
+  const result = await withAuth(
+    { getAll: () => [], setAll: () => {} },
+    (auth) => auth.signInWithOtp({ email, options: { shouldCreateUser: false } }),
+    { timeoutMs: SIGN_IN_TIMEOUT_MS },
+  );
+  if (result === UNAVAILABLE || isAuthRetryableFetchError(result.error)) return { ...previous, email, error: UNAVAILABLE_TEXT };
+  if (result.error?.code === 'over_request_rate_limit') return { ...previous, email, error: TOO_MANY_TEXT };
+  if (result.error) console.error(`[resto] No sign-in email was sent (${result.error.code ?? 'unknown reason'}).`);
+  return { step: 'code', email, sent: previous.sent + 1 };
+}
+
+type Proof = { email: string; token: string; type: 'email' } | { token_hash: string; type: 'email' | 'invite' };
+
+/** Returns what went wrong, or null when the visitor is signed in. */
+async function signInWith(proof: Proof, refused: string): Promise<string | null> {
+  const result = await withAuth(await requestCookieJar(), (auth) => auth.verifyOtp(proof), { timeoutMs: SIGN_IN_TIMEOUT_MS });
+  if (result === UNAVAILABLE || isAuthRetryableFetchError(result.error)) return UNAVAILABLE_TEXT;
+  if (result.error?.status === 429) return TOO_MANY_TEXT;
+  return result.error || !result.data.session ? refused : null;
+}
+
+export async function confirmCode(previous: SignInState, form: FormData): Promise<SignInState> {
+  requireAuth();
+  const token = text(form, 'code').replace(/\s/g, '');
+  const refused = 'That code is wrong or has expired. Check the latest email or ask for a new code.';
+  const error = /^\d{6,10}$/.test(token) ? await signInWith({ email: previous.email, token, type: 'email' }, refused) : 'Enter the code from the email. It has only digits.';
+  if (error) return { ...previous, error };
+  redirect(ACCOUNT_PATH);
+}
+
+/** The link in the email opens a page with a button, and only the button uses it up: mail scanners open links too. */
+export async function confirmLink(_previous: string | null, form: FormData): Promise<string | null> {
+  requireAuth();
+  const type = text(form, 'type') === 'invite' ? 'invite' : 'email';
+  const error = await signInWith({ token_hash: text(form, 'token_hash'), type }, 'This link has expired or was already used. Ask for a new one.');
+  if (error) return error;
+  redirect(ACCOUNT_PATH);
+}
+
+/** Signs out this device only. It works even when Auth is down, and a late answer to another tab cannot undo it. */
+export async function signOut(): Promise<void> {
+  requireAuth();
+  await endSession(await requestCookieJar());
+  redirect(ACCOUNT_PATH);
+}
