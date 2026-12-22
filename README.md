@@ -3,7 +3,8 @@
 Premium restaurant and food discovery, built as an interactive **client-side demo**.
 Discover restaurants, compare ratings, explore menus and find the dishes worth ordering.
 
-**Not a delivery app: there is no checkout, no backend and no real accounts.**
+**Not a delivery app: there is no checkout and there are no real accounts.** The app runs on demo data; a read-only Supabase
+catalogue exists for development ([docs/STEP4C.md](docs/STEP4C.md)).
 
 > Discover. Taste. Reward.
 
@@ -11,8 +12,8 @@ Discover restaurants, compare ratings, explore menus and find the dishes worth o
 
 - Next.js 15 (App Router) · React 19 · TypeScript (strict) · Tailwind CSS 3
 - Playfair Display + DM Sans (Google Fonts)
-- No backend. Demo data is seeded in `lib/data/seed.ts`. App state is saved to the browser's `localStorage` (key `resto:state:v1`).
-- Test tooling: `@playwright/test` (pinned to 1.63.0), the only added dev dependency.
+- Data: built-in demo data (`lib/data/seed.ts`) by default, or a read-only Supabase catalogue in development. App state is saved to the browser's `localStorage`.
+- Test tooling: `@playwright/test` (pinned to 1.63.0).
 
 ## Getting started
 
@@ -40,7 +41,7 @@ The app runs on built-in demo data with no configuration. Nothing below is requi
 
 **Demo data source.** With `demo`, pages read the seed data in `lib/data/seed.ts` through `lib/repository.ts`. Favourites, saves and similar state stay in the browser (`localStorage`). No network calls to Supabase are made.
 
-**Enabling Supabase later.** Not yet possible: the database, migrations and the Supabase-backed repository are not built (Phase 2, Steps 2 to 4). When they exist, enable it in development by setting `RESTO_DATA_SOURCE=supabase`, `RESTO_ENVIRONMENT=development` and the two `NEXT_PUBLIC_SUPABASE_*` values in `.env.local`. Outside development the switch is ignored (demo data stays in use) unless `RESTO_SUPABASE_PRODUCTION_ENABLED=true` is also set, which is meant to happen only at production launch.
+**Supabase data source (development only).** Discover and Search can read the catalogue from Supabase. Set `RESTO_DATA_SOURCE=supabase`, `RESTO_ENVIRONMENT=development` and the two `NEXT_PUBLIC_SUPABASE_*` values in `.env.local`, then rebuild: a demo build started with Supabase settings shows a mix of both. Outside development the switch is ignored (demo data stays in use) unless `RESTO_SUPABASE_PRODUCTION_ENABLED=true` is also set, which is meant to happen only at production launch. Other pages are not adapted yet, and `/profile` fails in this mode. Details: [docs/STEP4C.md](docs/STEP4C.md).
 
 ## Commands
 
@@ -53,8 +54,13 @@ The app runs on built-in demo data with no configuration. Nothing below is requi
 | `npm run test:e2e` | Browser tests against an existing production build (see below) |
 | `npm run test:e2e:build` | Runs `npm run build`, then the browser tests |
 | `npm run test:e2e:ui` | Opens the Playwright UI runner |
+| `npm run test:unit` | Unit tests (no browser, no build) |
+| `npm run build:stub`, `npm run test:e2e:stub` | Builds for, then runs, the Supabase-mode browser tests against a local stand-in |
 
 ## Testing
+
+There are four suites: unit, demo, stub and live. [docs/STEP4C.md](docs/STEP4C.md#3-test-suites) compares them. **The live suite reads a real
+Supabase project: run it only as described [there](docs/STEP4C.md#5-running-the-live-test-on-development), after explicit approval.** The rest of this section is about the demo suite.
 
 The end-to-end suite lives in `tests/e2e/` and runs in two viewport projects: **mobile** (390 × 844) and **desktop** (1440 × 900).
 
@@ -67,14 +73,14 @@ npm run test:e2e                           # test only; needs an up-to-date .nex
 - Base URL: set `RESTO_E2E_BASE_URL` to test a server you started yourself (the automatic server is then not started).
 - Browser: by default Playwright uses its own browser, installed with `npx playwright install chromium`. To use an existing Chromium binary, set `CHROMIUM_PATH=/path/to/chromium`. The suite then adds `--no-sandbox`.
 
-What the suite covers (55 tests, 2 projects):
+What the suite covers (74 tests over 2 projects, 1 of them skipped):
 
 - **Routes**: every page returns 200, renders an `h1`, throws no page errors, and does not overflow horizontally; unknown restaurant returns 404.
 - **Discover**: search narrows the list, cuisine chips, filter panel `aria-expanded`, prototype map label and pin selection, compact-cards effect (desktop).
 - **Search**: `?q=` pre-fills and filters, `?type=dishes` opens the dishes tab.
 - **Restaurant details**: follow toggle, save appears in Profile → Saved, share button present.
 - **Dish details**: heading and layout.
-- **Feed**: heading and layout.
+- **Feed**: heading and layout; hydration in four visitor timezones and dates. These need internet access (images and fonts).
 - **Profile**: Edit profile disabled with a note, Notifications disabled with a note, Compact cards toggles and persists after reload, Settings tab fits.
 - **Rewards**: wallet buttons marked as prototype, wallet preview message, demo QR sheet says it is not scannable.
 
@@ -114,9 +120,9 @@ Not covered yet: location permission flows (granted, denied, out of area), the f
 
 ## Known limitations
 
-- All data is demo data. Venues and dishes are fictional. Photos are hotlinked from Unsplash, and photo-to-dish pairing is editorial, not checked against each dish.
+- In demo mode all data is demo data. Venues and dishes are fictional. Photos are hotlinked from Unsplash, and photo-to-dish pairing is editorial, not checked against each dish.
 - Data lives in one browser's `localStorage`. Clearing site data resets the demo; "Reset demo data" in Profile does the same.
-- Open/closed status uses the viewer's local clock.
+- In demo mode, open/closed status uses the viewer's local clock.
 - Map pins are approximate and the map is not geographic. Touch targets on pins are smaller than the recommended 44 × 44 px.
 - Pins cannot be moved between with arrow keys yet.
 - Location is used only on Discover (for the initial request) and Search (silently, if already granted). Changing the browser setting does not update the app until the next load or "Check again".
@@ -140,7 +146,10 @@ components/
 lib/
   types.ts           Domain types (Restaurant, Dish, Post, Review, User …)
   data/seed.ts       Demo data: 4 cities, 10 restaurants, 33 dishes, posts and users
+  config.ts          Chooses the data source (demo or Supabase)
   repository.ts      Async data-access layer. The only place pages read data from.
+  data/              Demo and Supabase repositories, column lists and row mappers
+  supabase/          Supabase clients. Only public.ts (anon, read-only) is in use.
   store.tsx          Client state (follows, saves, likes, points, stamps, reviews), persisted to localStorage
   discovery.ts       Pure filter and sort logic for restaurants and dishes
   location.ts        Browser geolocation, nearest-city matching
@@ -149,7 +158,11 @@ lib/
   qr.ts              Demo QR-style matrix (decorative)
   images.ts          Photo registry
   format.ts          Formatting and opening-hours helpers
-tests/e2e/           Playwright browser tests (mobile and desktop projects)
+tests/e2e/           Browser tests on demo data (mobile and desktop projects)
+tests/unit/          Unit tests
+tests/e2e-supabase/  Browser tests in Supabase mode against a local stand-in
+tests/e2e-live/      Live Guard and read-only tests for the Development project
+docs/STEP4C.md       Supabase mode, test suites, Live Guard and live-test instructions
 playwright.config.ts Test configuration (base URL, Chromium path, web server)
 ```
 
@@ -157,12 +170,12 @@ Data flow: pages call `lib/repository.ts` on the server. Client components read 
 
 ## Path to a real backend
 
-- Every read goes through `lib/repository.ts`, and every method is already `async`. A real data source would replace the method bodies and keep the signatures.
-- `lib/types.ts` maps closely to tables: restaurants, dishes, reviews, posts, comments, users, follows, saves, likes, reward transactions, loyalty cards and redeemable rewards. None of this exists yet.
+- Every read goes through `lib/repository.ts`. Cities, restaurants and dishes already have a read-only Supabase version; users, reviews, posts and rewards do not.
+- `lib/types.ts` maps closely to tables: restaurants, dishes, reviews, posts, comments, users, follows, saves, likes, reward transactions, loyalty cards and redeemable rewards. Migrations exist for cities, cuisines, restaurants, opening hours, dishes and restaurant media (`supabase/migrations/`).
 - Client mutations live in `lib/store.tsx`. They would become server actions or API calls, keeping the `useAppStore` hook.
 - The current user is `CURRENT_USER_ID` in `lib/data/seed.ts`. This would come from a session once auth exists.
 - Images: `lib/images.ts` is the single place to change photo URLs.
 - Wallet: `lib/wallet.ts` defines `createPass`. Signing would live in a server route, where the keys stay. The Rewards screen would not change.
 - Maps: `components/discover/MapView.tsx` is the only map component. A real map provider would replace it.
 
-No backend, authentication, database or payment features are active. Supabase client helpers (`lib/supabase/`) and a pass-through `middleware.ts` exist as groundwork but nothing uses them yet.
+No authentication, payment or database write features are active. `middleware.ts` is a pass-through.
