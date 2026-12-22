@@ -101,9 +101,18 @@ test('sign-in stays on the server, creates no accounts and never trusts an unver
   expect(code(path.join(ROOT, 'lib/auth/actions.ts'))).toContain('shouldCreateUser: false');
   // Every action checks the switch first, because a server action can be called without opening its page.
   const actions = code(path.join(ROOT, 'lib/auth/actions.ts')).split(/export async function /).slice(1);
-  expect(actions.map((a) => a.slice(0, a.indexOf('(')))).toEqual(['requestCode', 'confirmCode', 'confirmLink', 'signInWithGoogle', 'signOut']);
+  expect(actions.map((a) => a.slice(0, a.indexOf('(')))).toEqual(['requestCode', 'confirmCode', 'confirmLink', 'signInWithGoogle', 'signOut', 'createProfile', 'updateProfile']);
   for (const action of actions) expect(action).toMatch(/^[^{]*(\{[^}]*\}[^{]*)?\{\s*requireAuth\(\);/);
   expect(using(/NEXT_PUBLIC_\w*AUTH/)).toEqual([]);
+  // Profiles: one module, always as the visitor. Its requests run inside withAuth, and nothing is upserted or deleted.
+  expect(using(/from\('profiles'\)/)).toEqual(['lib/auth/profile.ts']);
+  expect(using(/lib\/auth\/profile'/)).toEqual(['app/profile/page.tsx', 'lib/auth/actions.ts']);
+  expect(using(/\.upsert\(|\.delete\(\)|\.rpc\(/)).toEqual([]);
+  expect(using(/\.(insert|update)\(/)).toEqual(['lib/auth/profile.ts']);
+  expect(code(path.join(ROOT, 'lib/auth/profile.ts'))).not.toMatch(/auth_user_id\b(?!_)|service|createClient|admin/i);
+  expect(using(/saveOwnProfile\(/)).toEqual(['lib/auth/actions.ts', 'lib/auth/profile.ts']);
+  // The account check comes before anything is saved.
+  expect(code(path.join(ROOT, 'lib/auth/actions.ts'))).toMatch(/visitor\.user\.id !== text\(form, 'account'\)\) return refuse\([\s\S]+saveOwnProfile\(jar, values\)/);
   // Google: one start, one end, both behind the switch; the way back never comes from the request.
   expect(using(/signInWithOAuth\(|exchangeCodeForSession\(/)).toEqual(['lib/auth/google.ts']);
   expect(using(/startGoogle\(/)).toEqual(['lib/auth/actions.ts', 'lib/auth/google.ts']);
@@ -148,7 +157,7 @@ test('client bundles never reach server-only code or the data layer', () => {
   expect(clientFiles.length).toBeGreaterThan(10);
   const forbiddenFiles = new Set([
     'lib/repository.ts', 'lib/supabase/server.ts', 'lib/supabase/admin.ts', 'lib/supabase/public.ts', 'lib/browser-data.ts',
-    'lib/data/supabase-repository.ts', 'lib/auth/session.ts', 'lib/auth/actions.ts', 'lib/auth/google.ts',
+    'lib/data/supabase-repository.ts', 'lib/auth/session.ts', 'lib/auth/actions.ts', 'lib/auth/google.ts', 'lib/auth/profile.ts',
   ]);
   const forbiddenPackages = new Set(['server-only', 'next/headers', '@supabase/supabase-js']);
   const problems: string[] = [];

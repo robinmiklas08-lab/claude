@@ -291,3 +291,52 @@ test.describe('Auth stand-in', () => {
     });
   });
 });
+
+test.describe('the profiles table', () => {
+  const [ANNA, BEN] = STUB_AUTH.accounts;
+  const COLUMNS = 'id,handle,display_name,bio,city_id,hue,city:cities(slug,name)';
+  type Issued = { access_token: string };
+  const as = async (email: string, ttl = 3600) => ((await (await get(`/__auth?enabled=1&session=${ttl}&as=${email}`)).json()) as Issued).access_token;
+  const ask = async (token: string, method = 'GET', body?: object, query = `select=${COLUMNS}`) => {
+    const res = await fetch(`${stub.url}/rest/v1/profiles?${query}`, { method, headers: { apikey: STUB_ANON_KEY, authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as { code: string; message: string } & Record<string, string>[] };
+  };
+
+  test('everybody sees and changes only their own row; guests and changed tokens nothing', async () => {
+    const [anna, ben] = [await as(ANNA), await as(BEN)];
+    expect((await ask(anna)).body).toEqual([]);
+    expect((await ask(anna, 'POST', { handle: ' Anna.K ', display_name: ' Anna ' })).body[0]).toMatchObject({ handle: 'anna.k', display_name: 'Anna', hue: 30, city: null });
+    const id = (await ask(anna)).body[0].id;
+    expect((await ask(ben)).body).toEqual([]);
+    expect((await ask(ben, 'PATCH', { bio: 'x' }, `id=eq.${id}&select=id`)).body).toEqual([]);
+    expect((await ask(anna, 'PATCH', { bio: 'Hi' }, `id=eq.${id}&select=bio`)).body).toEqual([{ bio: 'Hi' }]);
+    for (const token of [STUB_ANON_KEY, `${anna.slice(0, -4)}AAAA`]) expect(await ask(token)).toMatchObject({ status: 401, body: { code: '42501' } });
+    expect((await ask(await as(ANNA, -5))).body.code).toBe('PGRST303');
+    expect((await log()).flags).toEqual([]);
+  });
+
+  test('refuses what the constraints and the column rights refuse', async () => {
+    const [anna, ben] = [await as(ANNA), await as(BEN)];
+    const create = async (token: string, handle: string, more = {}) => (await ask(token, 'POST', { handle, display_name: 'X', ...more })).body.message;
+    expect(await create(anna, 'ad.min')).toContain('profiles_handle_not_reserved');
+    expect(await create(anna, '\u212Aarl')).toContain('profiles_handle_format');
+    expect(await create(anna, 'anna', { display_name: '\u200B' })).toContain('profiles_display_name_valid');
+    expect(await create(anna, 'anna', { bio: `${'a'.repeat(299)}\r\n` + 'b' })).toContain('profiles_bio_valid');
+    expect(await create(anna, 'anna', { city_id: 'nowhere' })).toContain('profiles_city_id_fkey');
+    await create(anna, 'anna');
+    expect(await create(anna, 'other')).toContain('profiles_auth_user_id_key');
+    expect(await create(ben, 'ANNA')).toContain('profiles_handle_key');
+    await get(`/__profile?email=${BEN}&account=gone`);
+    expect(await create(ben, 'ben')).toContain('profiles_auth_user_id_fkey');
+    expect((await log()).flags).toEqual([]);
+    expect((await ask(anna, 'PATCH', { handle: 'new' })).status).toBe(403);
+    expect((await ask(anna, 'GET', undefined, 'select=auth_user_id')).status).toBe(403);
+    expect((await ask(anna, 'DELETE')).status).toBe(403);
+    expect((await log()).flags.map((f) => f.reason)).toEqual(['profile-column', 'profile-column', 'profile-method']);
+  });
+
+  test('is flagged like any unknown table while sign-in is off', async () => {
+    await ask(STUB_ANON_KEY);
+    expect((await log()).flags.map((f) => f.reason)).toEqual(['unknown-table']);
+  });
+});

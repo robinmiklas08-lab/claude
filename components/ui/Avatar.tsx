@@ -3,7 +3,7 @@ import { cn } from '@/lib/cn';
 export function Avatar({ name, hue, size = 40, className }: { name: string; hue: number; size?: number; className?: string }) {
   const initials = name
     .split(' ')
-    .map((p) => p[0])
+    .map((p) => [...p][0])
     .slice(0, 2)
     .join('')
     .toUpperCase();

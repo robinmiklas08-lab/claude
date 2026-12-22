@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { ProfileForm, type ProfileAction } from '@/components/profile/ProfileForm';
 import { DishCard } from '@/components/dish/DishCard';
 import { RestaurantCard } from '@/components/restaurant/RestaurantCard';
 import { ReviewCard } from '@/components/reviews/ReviewCard';
@@ -16,16 +18,17 @@ import { cn } from '@/lib/cn';
 import { CURRENT_USER_ID } from '@/lib/data/seed';
 import { formatCount, timeAgo } from '@/lib/format';
 import { useAppStore } from '@/lib/store';
+import type { Profile, ProfileState } from '@/lib/profile';
 import type { City, Dish, Post, Restaurant, Review, User } from '@/lib/types';
 
 type Tab = 'reviews' | 'photos' | 'following' | 'saved' | 'settings';
 
 /** Sign-in state for the Settings tab. `unavailable`: Auth did not answer, so nobody knows; the visitor is not signed out. */
-interface Account {
-  status: 'guest' | 'signed-in' | 'unavailable';
-  email: string | null;
+type Account = ({ status: 'guest' | 'unavailable' } | { status: 'signed-in'; userId: string; email: string; profile: ProfileState }) & {
   signOut: () => Promise<void>;
-}
+  createProfile: ProfileAction;
+  updateProfile: ProfileAction;
+};
 
 export function ProfileClient({
   me,
@@ -38,7 +41,7 @@ export function ProfileClient({
   initialTab,
   account,
 }: {
-  /** The demo user, or null in Supabase mode, where profiles are not connected yet. */
+  /** The demo user, or null in Supabase mode. */
   me: User | null;
   seedReviews: Review[];
   posts: Post[];
@@ -71,22 +74,21 @@ export function ProfileClient({
 
   return (
     <div className="flex flex-col gap-10">
-      <section className="flex flex-col gap-6 md:flex-row md:items-center md:gap-10">
-        <Avatar name={me?.name ?? 'Guest'} hue={me?.hue ?? 30} size={96} className="shadow-soft" />
-        <div className="flex flex-1 flex-col gap-3">
-          <div>
-            <h1 className="font-serif text-3xl md:text-4xl">{me?.name ?? 'Guest'}</h1>
-            {me && <p className="text-sm text-muted">@{me.handle} · {me.city}</p>}
+      {account?.status === 'signed-in' ? (
+        <OwnHeader key={account.userId} account={account} cities={cities} /> // another account starts with nothing of the previous one
+      ) : (
+        <section className={HEADER}>
+          <Avatar name={me?.name ?? 'Guest'} hue={me?.hue ?? 30} size={96} className="shadow-soft" />
+          <div className="flex flex-1 flex-col gap-3">
+            <div>
+              <h1 className="font-serif text-3xl md:text-4xl">{me?.name ?? 'Guest'}</h1>
+              {me && <p className="text-sm text-muted">@{me.handle} · {me.city}</p>}
+            </div>
+            <p className="max-w-lg text-[15px] text-ink/85">{me?.bio ?? 'Your activity is stored in this browser only.'}</p>
           </div>
-          <p className="max-w-lg text-[15px] text-ink/85">{me?.bio ?? 'Your activity is stored in this browser only.'}</p>
-        </div>
-        <div className="flex flex-col gap-1 self-start md:self-center">
-          <Button variant="outline" disabled aria-describedby="edit-profile-note">
-            Edit profile
-          </Button>
-          <p id="edit-profile-note" className="text-xs text-muted">Profile editing isn’t available yet.</p>
-        </div>
-      </section>
+          <NoEditing>{account ? EDIT_NOTE[account.status] : 'Profile editing isn’t available yet.'}</NoEditing>
+        </section>
+      )}
 
       <section className="grid grid-cols-4 divide-x divide-ink/10 rounded-3xl bg-card py-5" aria-label="Profile statistics">
         <Stat label="Reviews" value={reviewCount} />
@@ -195,6 +197,78 @@ export function ProfileClient({
 
       {tab === 'settings' && <SettingsPanel cities={cities} account={account} />}
     </div>
+  );
+}
+
+const HEADER = 'flex flex-col gap-6 md:flex-row md:items-center md:gap-10';
+const EDIT_NOTE = { guest: 'Sign in under Settings to set up a profile.', unavailable: 'Not available right now.' };
+
+function NoEditing({ children }: { children: string }) {
+  return (
+    <div className="flex flex-col gap-1 self-start md:self-center">
+      <Button variant="outline" disabled aria-describedby="edit-profile-note">
+        Edit profile
+      </Button>
+      <p id="edit-profile-note" className="text-xs text-muted">{children}</p>
+    </div>
+  );
+}
+
+/** The header of a signed-in visitor: their profile, the form to set it up or change it, or a note that it cannot be read. */
+function OwnHeader({ account, cities }: { account: Extract<Account, { status: 'signed-in' }>; cities: City[] }) {
+  const router = useRouter();
+  const { toast } = useAppStore();
+  const loaded = account.profile;
+  // What was just saved counts until the server sends something newer.
+  const [saved, setSaved] = useState<{ profile: Profile; before: ProfileState } | null>(null);
+  const profile = loaded.status === 'ready' && loaded !== saved?.before ? loaded.profile : saved?.profile ?? null;
+  const [editing, setEditing] = useState(false);
+  const [wasEditing, setWasEditing] = useState(false);
+  // Only a clear "there is none" opens this form. It then stays, with the typed text, if a later answer fails.
+  const [setup] = useState(loaded.status === 'none');
+
+  const close = () => {
+    setEditing(false);
+    setWasEditing(true);
+  };
+  if (profile ? editing : loaded.status === 'none' || setup) {
+    return (
+      <ProfileForm
+        key={profile ? 'edit' : 'create'}
+        profile={profile}
+        userId={account.userId}
+        cities={cities}
+        action={profile ? account.updateProfile : account.createProfile}
+        onSaved={(next, existed) => {
+          setSaved({ profile: next, before: loaded });
+          toast(existed ? 'Your profile was already set up' : 'Profile saved');
+          close();
+          router.refresh(); // otherwise the Back button would bring back the page from before the save
+        }}
+        onCancel={profile ? close : undefined}
+      />
+    );
+  }
+  return (
+    <section className={HEADER}>
+      <Avatar name={profile?.name ?? ''} hue={profile?.hue ?? 30} size={96} className="shadow-soft" />
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div>
+          <h1 className="break-words font-serif text-3xl md:text-4xl">{profile?.name ?? 'Your profile'}</h1>
+          {profile && <p className="break-words text-sm text-muted">@{profile.handle}{profile.city && ` · ${profile.city.name}`}</p>}
+        </div>
+        {profile ? (
+          profile.bio && <p className="max-w-lg whitespace-pre-line break-words text-[15px] text-ink/85">{profile.bio}</p>
+        ) : (
+          <p role="status" className="max-w-lg text-[15px] text-ink/85">We can’t load your profile right now. Nothing is lost: reload the page in a moment.</p>
+        )}
+      </div>
+      {profile ? (
+        <Button variant="outline" autoFocus={wasEditing} className="self-start md:self-center" onClick={() => setEditing(true)}>Edit profile</Button>
+      ) : (
+        <NoEditing>{EDIT_NOTE.unavailable}</NoEditing>
+      )}
+    </section>
   );
 }
 

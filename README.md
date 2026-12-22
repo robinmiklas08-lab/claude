@@ -115,7 +115,7 @@ Not covered by this suite: location permission flows, the full filter and map in
 ### Not implemented
 
 - Notifications (Profile → Settings): the switch is disabled. It needs a notification service.
-- Edit profile: the button is disabled. Profile editing is not available.
+- Edit profile: the button is disabled in demo mode. Profiles exist only for signed-in visitors in Supabase mode, which is switched off ([docs/STEP5B.md](docs/STEP5B.md)).
 - Accounts and cloud sync. Sign-in by e-mail or with Google exists for Supabase mode, but it is switched off and not connected to a real project ([docs/STEP5B.md](docs/STEP5B.md)).
 - Real wallet pass signing and installation.
 - Real QR scanning or staff verification.
@@ -146,7 +146,7 @@ components/
   reviews/           ReviewComposer, ReviewCard, TargetReviews
   feed/              FeedClient, PostCard
   rewards/           RewardsClient, QrVerify (demo)
-  profile/           ProfileClient (tabs and settings)
+  profile/           ProfileClient (tabs and settings), ProfileForm (own profile, Supabase mode)
 lib/
   types.ts           Domain types (Restaurant, Dish, Post, Review, User …)
   data/seed.ts       Demo data: 4 cities, 10 restaurants, 33 dishes, posts and users
@@ -154,7 +154,7 @@ lib/
   repository.ts      Async data-access layer. The only place pages read data from.
   data/              Demo and Supabase repositories, column lists and row mappers
   supabase/          Supabase clients: public.ts reads the catalogue, server.ts gives pages the sign-in state
-  auth/              Sign-in, sessions and sign-out on the server (off by default)
+  auth/              Sign-in, sessions, sign-out and the visitor's own profile on the server (off by default)
   store.tsx          Client state (follows, saves, likes, points, stamps, reviews), persisted to localStorage
   discovery.ts       Pure filter and sort logic for restaurants and dishes
   location.ts        Browser geolocation, nearest-city matching
@@ -169,7 +169,7 @@ tests/e2e-supabase/  Browser tests in Supabase mode against a local stand-in
 tests/e2e-live/      Live Guard and read-only tests for the Development project
 docs/STEP4C.md       Supabase mode, test suites, Live Guard and live-test instructions
 docs/STEP4D.md       Guest profile, detail pages, build mode lock and its limits
-docs/STEP5B.md       Sign-in by e-mail and with Google: switch, behaviour, Supabase settings, limits
+docs/STEP5B.md       Sign-in by e-mail and with Google, own profile: switch, behaviour, Supabase settings, limits
 instrumentation.ts   Build mode lock: refuses to run a build in the other mode
 middleware.ts        Refreshes a session when sign-in is on; Next.js also runs the build mode lock here, so keep the file
 playwright.config.ts Test configuration (base URL, Chromium path, web server)

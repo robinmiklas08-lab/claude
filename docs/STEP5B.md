@@ -1,7 +1,7 @@
-# Steps 5B-2B and 5B-2C: sign-in by e-mail and with Google
+# Steps 5B-2B to 5B-2D: sign-in by e-mail and with Google, own profile
 
-Sign-in, sessions and sign-out for Supabase mode. **Off by default and not connected to any real project yet.** Profiles (the table
-from migration 0004) are not read or created here: a signed-in visitor still sees the guest profile, plus their address in Settings.
+Sign-in, sessions and sign-out for Supabase mode. **Off by default and not connected to any real project yet.** Reviews, saved
+places and follows stay in the browser, signed in or not.
 
 ## 1. The switch
 
@@ -51,7 +51,30 @@ is never asked. With only Google switched off, `/auth/callback` answers 404, the
 Supabase setting "Allow new users to sign up: off" keeps strangers out, so it comes before Google is switched on. Supabase links a Google
 address to the existing or invited account with the same address, if Google has verified it.
 
-## 4. When Auth fails
+## 4. The visitor's own profile
+
+`/profile` of a signed-in visitor shows the row of `public.profiles` (migration 0004) that belongs to them. Without one, a form to set it
+up takes the place of the header; the rest of the page and the app work without a profile.
+
+- **Access**: on the server only, with the visitor's own token and the public key. The policies decide whose row it is. There is no
+  service-role key, no cache, and no token in the page. Reading never refreshes or changes the session.
+- **Fields**: name, username, city and bio. The username is chosen once. The avatar colour is read but cannot be chosen, and `locale` is
+  not used. Nothing is suggested from the e-mail address or from Google. The city is not the "Default city" in Settings.
+- **Rules**: `lib/profile.ts` repeats the checks of the migration, and a unit test compares the two. Reserved usernames are listed only in
+  the migration. Whether a username is free is decided when it is saved, never before: an earlier answer could be out of date.
+- **Accounts**: the form carries the id of the account that it was opened for. After a change of account in another tab nothing is saved.
+- **Twice**: a double click, a second tab or a lost answer finds the existing profile. When two tabs change it, the last one wins.
+
+| What happens | What the visitor gets |
+|---|---|
+| The database answers, and there is no row | The form to set up a profile |
+| Anything else goes wrong while reading (3 seconds) | "We can't load your profile right now", **never the form**; still signed in |
+| Saving fails (10 seconds) | A message; the form and its text stay |
+| Auth is down | The guest view, as in section 5; no profile is asked for |
+
+Reviews of this browser stay signed "Guest": on a shared computer they may be somebody else's.
+
+## 5. When Auth fails
 
 | What happens | What the visitor gets |
 |---|---|
@@ -59,12 +82,12 @@ address to the existing or invited account with the same address, if Google has 
 | Auth says that the session has ended | Guest; the cookie is removed |
 | Changed or anonymous token | Guest |
 | Sign out while Auth is down or refuses | Signed out on this device, also against a late refresh; the session on the server ends by its own time limit |
-| Auth renewed the session, but the answer came too late | As in the first row. The browser still has the previous token, which Supabase accepts (section 5) |
+| Auth renewed the session, but the answer came too late | As in the first row. The browser still has the previous token, which Supabase accepts (section 6) |
 | Google: Auth fails at the last step | A message on `/sign-in`; an earlier session stays. The visitor starts again, because the code cannot be used twice |
 
 An access token that was copied before a sign-out stays valid until it expires (one hour by default). That is how Supabase works.
 
-## 5. Refresh tokens: rotation and the 10-second interval
+## 6. Refresh tokens: rotation and the 10-second interval
 
 Every refresh replaces the refresh token. Supabase then treats an older one like this
 ([documentation](https://supabase.com/docs/guides/auth/sessions),
@@ -80,9 +103,10 @@ Every refresh replaces the refresh token. Supabase then treats an older one like
 The last row needs an old copy of the cookie, for example in a second browser. One exception is known from the source: if a project moves
 from the older token format to the newer one, an answer lost at that very moment can also end the session.
 
-## 6. Settings (Step 5B-2E, by hand)
+## 7. Settings (Step 5B-2E, by hand)
 
-Nothing below has been done or tried on a real project.
+Nothing below has been done or tried on a real project. **Migration 0004 comes first**, before `RESTO_AUTH_ENABLED` is set: without the table
+every signed-in visitor sees that the profile cannot be loaded.
 
 1. **Allow new users to sign up: off.** The app never creates accounts, but the public key alone could. Testers are added or invited in the
    dashboard, which keeps working. A tester who was only invited may have to use the invitation link once before codes work.
@@ -110,15 +134,20 @@ Nothing below has been done or tried on a real project.
 
 To check by hand after that: a code, a link and an invitation; a refresh after the access token has expired, in two tabs at once; signing
 out in one tab while another reloads; that a new address cannot sign up with the public key;
-and with Google: a tester, a tester who was only invited, a stranger (refused, and no new user in the dashboard) and cancelling.
+and with Google: a tester, a tester who was only invited, a stranger (refused, and no new user in the dashboard) and cancelling;
+and with two testers: setting up a profile, a username that is taken, and that neither sees the other's profile.
 
-## 7. Known limits
+## 8. Known limits
 
 - A tab that was already showing the account keeps showing it after a sign-out in another tab, until it is reloaded.
 - If the browser never receives the answer to a sign-out (connection lost), nothing is removed and the page still offers "Sign out".
 - An address without an account gets the same answer as any other, but the time to answer can differ, and so can the answer while the
   mail server itself is failing.
 - Requests to Auth come from the server, so Supabase's limits per IP address count all visitors together. Review before a public pilot.
+- Setting up a profile tells whether a username is taken. That cannot be avoided.
+- A name such as "RESTO Support" is allowed. Only the owner sees it now; this needs a rule before profiles become public.
+- If a session has been ended in another tab, or Auth fails and recovers during a save, and the page is sent again with that answer, the open
+  form and its text disappear.
 - Signing out of RESTO does not sign out of Google. On a shared computer the next person may get in with one click.
 - Supabase stores the name and picture address that Google sends. The app does not use them; the privacy notice has to mention them.
 - Who stays at Google for more than 5 minutes returns to the front page without an explanation. When Auth is down at the click on the
@@ -127,9 +156,11 @@ and with Google: a tester, a tester who was only invited, a stranger (refused, a
 - Google's window may name the Supabase address instead of RESTO until there is an own domain. It refuses to open inside some apps.
 - No robot check (Turnstile) yet. Required before a public pilot.
 
-## 8. Tests
+## 9. Tests
 
-`tests/unit/auth.spec.ts` and `google.spec.ts` (rules, cookies, outages), `tests/unit/guards.spec.ts` (nothing of this in the browser) and
-`tests/e2e-supabase/auth.spec.ts` and `google.spec.ts` (the whole flow against a local stand-in for Auth and Google). It follows the rules of section 5 for the newer
-token format; the older format, the move between them and lock conflicts are not modelled. The stand-in is not Supabase or Google: e-mails, consent, templates and
+`tests/unit/auth.spec.ts`, `google.spec.ts` and `profile.spec.ts` (rules, cookies, outages), `tests/unit/schema-contract.spec.ts` (profile rules
+and rights against the migration), `tests/unit/guards.spec.ts` (nothing of this in the browser) and
+`tests/e2e-supabase/auth.spec.ts`, `google.spec.ts` and `account-profile.spec.ts` (the whole flow against a local stand-in for Auth and Google). It follows the rules of section 6 for the newer
+token format; the older format, the move between them and lock conflicts are not modelled. It takes the rules for profiles
+from the migration, but it is not PostgreSQL: `supabase/tests/` checks the policies. The stand-in is not Supabase or Google: e-mails, consent, templates and
 the real limits can only be checked in Step 5B-2E.

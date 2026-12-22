@@ -90,9 +90,18 @@ export class AuthStub {
     return this.call(`/__auth?${new URLSearchParams(Object.entries(options).map(([k, v]): [string, string] => [k, String(v)]))}`);
   }
   /** Signs the browser in without the form, with an access token that lives `ttl` seconds (negative: already expired). */
-  async giveSession(context: BrowserContext, ttl: number) {
-    const value = `base64-${Buffer.from(JSON.stringify(await this.set({ session: ttl }))).toString('base64url')}`;
+  async giveSession(context: BrowserContext, ttl: number, email = STUB_AUTH.accounts[0]) {
+    const value = `base64-${Buffer.from(JSON.stringify(await this.set({ session: ttl, as: email }))).toString('base64url')}`;
     await context.addCookies([{ name: 'sb-127-auth-token', value, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
+  }
+  /** Reads an account's profile; with a handle, creates or replaces it first. `writes` counts what the app has stored. */
+  async profile(email: string, fields: Record<string, string | number> = {}) {
+    const query = new URLSearchParams({ email, ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, String(v)])) });
+    return (await this.call(`/__profile?${query}`)) as { profile: Record<string, string | number | null> | null; writes: number };
+  }
+  /** Makes requests to the profiles table fail or wait: only those with this method, if one is given. */
+  async profileRule(rule: { mode: string; status?: number; ms?: number; method?: string }) {
+    await this.call(`/__control?${new URLSearchParams({ table: 'profiles', ...Object.fromEntries(Object.entries(rule).map(([k, v]) => [k, String(v)])) })}`);
   }
   async log() { return (await this.call('/__authlog')) as { requests: string[]; flags: string[]; sessions: number }; }
 }

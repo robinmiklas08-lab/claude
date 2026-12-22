@@ -5,6 +5,8 @@ import {
   CITY_COLUMNS, CITY_SELECT, COLUMN_USAGE, DISH_SELECT, RESTAURANT_SELECT,
 } from '@/lib/data/supabase-columns';
 import { MENU_CATEGORIES } from '@/lib/data/supabase-mappers';
+import { PROFILE_COLUMNS } from '@/lib/auth/profile';
+import { BIO_FORBIDDEN, HANDLE_PATTERN, LIMITS, NAME_FORBIDDEN, NAME_VISIBLE } from '@/lib/profile';
 
 // Offline contract between the app's queries and the Step 2 migrations. Reads SQL files only.
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -98,4 +100,29 @@ test('menu categories match the database enum', () => {
 
 test('anon has no write grants in the migrations', () => {
   expect(sql).not.toMatch(/grant\s+(insert|update|delete|truncate|all)[^;]*\bto\b[^;]*\banon\b/i);
+});
+
+test('the profile rules of the app are the checks of the migration', () => {
+  const checks = sql.slice(sql.indexOf('create table public.profiles ('), sql.indexOf('create index profiles_city_id_idx'));
+  expect(checks).toContain(`char_length(handle) between ${LIMITS.handleMin} and ${LIMITS.handleMax} and handle ~ '${HANDLE_PATTERN.source}'`);
+  expect(checks).toContain(`char_length(display_name) between 1 and ${LIMITS.name}\n`);
+  expect(checks).toContain(`display_name ~ '${NAME_VISIBLE.source}'`);
+  expect(checks).toContain(`display_name !~ '${NAME_FORBIDDEN.source}'`);
+  expect(checks).toContain(`char_length(bio) between 1 and ${LIMITS.bio}\n`);
+  expect(checks).toContain(`bio !~ '${BIO_FORBIDDEN.source}'`);
+  // The app tells these refusals apart by name.
+  const code = fs.readFileSync(path.join(ROOT, 'lib/auth/profile.ts'), 'utf8');
+  for (const [, name] of code.matchAll(/case '(profiles_\w+)'/g)) {
+    if (name !== 'profiles_city_id_fkey') expect(checks).toContain(`constraint ${name} `); // PostgreSQL names that one itself
+  }
+  expect(checks).toMatch(/city_id\s+uuid references public\.cities\(id\)/);
+});
+
+test('a signed-in visitor may read and write exactly the profile columns that the app uses, and guests none', () => {
+  const right = (name: string) => new RegExp(`grant ${name} \\(([^)]+)\\) on public\\.profiles to authenticated;`).exec(sql)![1].split(', ');
+  for (const column of PROFILE_COLUMNS) expect(right('select')).toContain(column);
+  for (const column of ['handle', 'display_name', 'bio', 'city_id']) expect(right('insert')).toContain(column);
+  for (const column of ['display_name', 'bio', 'city_id']) expect(right('update')).toContain(column);
+  expect(right('update')).not.toContain('handle');
+  expect(grants.has('profiles')).toBe(false);
 });

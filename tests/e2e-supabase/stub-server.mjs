@@ -10,8 +10,9 @@
  *      GET /__log                     -> {hits, requests, flags}
  *      GET /__reset                   -> clears the log, modes and ratings
  *      GET /__control?table=<t|*>&mode=<ok|empty|status|flaky|slow|drop>[&status=503][&ms=7000]
+ *                                     -> also mode=late (handles the request, then waits with the answer) and &method=<GET|POST|PATCH>
  *      GET /__control?rated=1|0       -> real-looking ratings on or off
- *      GET /__auth?enabled=1[&mode=<ok|status|slow|late|drop>][&only=<token|verify|...>][&times=1][&status=503][&code=...][&ms=7000][&ttl=3600][&alg=HS256][&session=<ttl>][&age=<seconds>]
+ *      GET /__auth?enabled=1[&mode=<ok|status|slow|late|drop>][&only=<token|verify|...>][&times=1][&status=503][&code=...][&ms=7000][&ttl=3600][&alg=HS256][&session=<ttl>[&as=<address>]][&age=<seconds>]
  *                                           [&google=<address|cancel>] [&stop=1|0]
  *                                     -> switches the Auth stand-in on (createAuthStub); __reset switches it off again.
  *                                        slow: waits, then handles the request; late: handles it, then waits with the answer.
@@ -19,13 +20,18 @@
  *                                        code from Google issued, that long ago. google: what the visitor does at "Google";
  *                                        stop: wait there, on a page with the link back.
  *                                        While it is off, any Auth request is flagged like every other unknown request.
+ *      GET /__profile?email=<address>[&handle=...&name=...&bio=...&city=<slug>&hue=...]
+ *                                     -> {profile, writes}: creates or replaces that account's profile, or only reads it (createProfileStub)
+ *      GET /__profile?email=<address>&account=gone -> the account is deleted, while its tokens still work
  *      GET /__authlog                 -> {requests, flags} of the Auth stand-in; never a token, code or address
  *
  * Run standalone with `node tests/e2e-supabase/stub-main.mjs` (stops cleanly on SIGINT/SIGTERM). This module has no
  * import.meta so the unit tests can import it.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { APP_URL, STUB_ANON_KEY, STUB_AUTH, STUB_PORT } from './config.mjs';
 import { applyRatings, createData } from './stub-data.mjs';
 
@@ -87,6 +93,16 @@ function sortRows(rows, order) {
     return 0;
   });
 }
+
+/** Everything happens at once, but the answer leaves `ms` later. */
+const answerLate = (res, ms) => ({
+  writeHead(...head) { this.head = head; },
+  end(body) {
+    setTimeout(() => {
+      if (!res.destroyed) res.writeHead(...this.head).end(body);
+    }, ms);
+  },
+});
 
 /**
  * Stand-in for Supabase Auth: only what the app uses, with fake accounts (config.mjs) and keys made at start-up.
@@ -206,16 +222,6 @@ function createAuthStub(json) {
     return json(res, 200, { ...issue(createSession(flow.email)), provider_token: STUB_AUTH.googleToken, provider_refresh_token: `${STUB_AUTH.googleToken}-refresh` });
   }
 
-  /** Everything happens at once, but the answer leaves `ms` later. */
-  const answerLate = (res, ms) => ({
-    writeHead(...head) { this.head = head; },
-    end(body) {
-      setTimeout(() => {
-        if (!res.destroyed) res.writeHead(...this.head).end(body);
-      }, ms);
-    },
-  });
-
   function handle(req, res, url, body) {
     const path = url.pathname.replace('/auth/v1/', '');
     if (req.method === 'GET' && path === '.well-known/jwks.json') {
@@ -258,8 +264,23 @@ function createAuthStub(json) {
     return refuse(res, 404, 'not_found');
   }
 
+  /** Who a data request comes from: an account id, 'expired', or null for the public key or a changed token. */
+  function visitorOf(req) {
+    const [, head, claims, signature] = /^Bearer ([\w-]+)\.([\w-]+)\.([\w-]+)$/.exec(req.headers.authorization ?? '') ?? [];
+    if (!head) return null;
+    const key = { key: publicKey, dsaEncoding: 'ieee-p1363' };
+    const right = state.alg === 'ES256'
+      ? crypto.verify('sha256', Buffer.from(`${head}.${claims}`), key, Buffer.from(signature, 'base64url'))
+      : crypto.createHmac('sha256', 'stub-secret').update(`${head}.${claims}`).digest('base64url') === signature;
+    if (!right) return null;
+    const { sub, exp } = JSON.parse(Buffer.from(claims, 'base64url').toString());
+    return exp * 1000 < Date.now() ? 'expired' : sub;
+  }
+
   return {
     reset,
+    visitorOf,
+    userIdOf: userId,
     get enabled() { return state.enabled; },
     log: () => ({ requests: state.requests, flags: state.flags, sessions: state.sessions.size }),
     control(url) {
@@ -279,7 +300,7 @@ function createAuthStub(json) {
       }
       if (!get('session')) return {};
       // A ready-made session whose access token lives this many seconds; a negative number has expired already.
-      const session = createSession(STUB_AUTH.accounts[0]);
+      const session = createSession(get('as') ?? STUB_AUTH.accounts[0]);
       const usual = state.ttl;
       state.ttl = Number(get('session'));
       const issued = issue(session);
@@ -306,6 +327,111 @@ function createAuthStub(json) {
 }
 
 /**
+ * Stand-in for the table public.profiles behind PostgREST, with the owner rule, the column rights and the constraints of migration
+ * 0004. The patterns and the reserved names are read from the migration itself. It is not PostgreSQL: supabase/tests/ checks the real one.
+ */
+function createProfileStub({ json, flag, citiesOf, visitorOf, userIdOf }) {
+  const sql = fs.readFileSync(path.join(process.cwd(), 'supabase/migrations/20261222150004_profiles.sql'), 'utf8');
+  const pattern = (start) => new RegExp(sql.split(start)[1].split("'")[0]);
+  const HANDLE = pattern("handle ~ '");
+  const NAME_VISIBLE = pattern("display_name ~ '");
+  const NAME_FORBIDDEN = pattern("display_name !~ '");
+  const BIO_FORBIDDEN = pattern("bio !~ '");
+  const RESERVED_HANDLES = new Set([...sql.split('<> all (array[')[1].split(']')[0].matchAll(/'([a-z]+)'/g)].map((m) => m[1]));
+  const granted = (right) => new Set(new RegExp(`grant ${right} \\(([^)]+)\\) on public.profiles`).exec(sql)[1].split(', '));
+  const RIGHTS = { GET: granted('select'), POST: granted('insert'), PATCH: granted('update') };
+  const cityId = (slug) => `00000000-0000-4000-9000-${crypto.createHash('sha256').update(slug).digest('hex').slice(0, 12)}`;
+  const count = (text) => [...text].length;
+  const spaces = (text) => (text == null ? text : text.replace(/^ +| +$/g, ''));
+  let rows;
+  let gone;
+  let writes;
+  const reset = () => {
+    rows = new Map(); // account id -> row
+    gone = new Set();
+    writes = 0;
+  };
+  reset();
+
+  const refuse = (res, status, code, message) => json(res, status, { code, message, details: null, hint: null });
+  const violates = (name, kind = 'check') => ({ code: { check: '23514', unique: '23505', foreign: '23503' }[kind], message: `${kind} constraint "${name}"` });
+
+  /** Stores the row, or returns the constraint that refuses it. */
+  function store(owner, values) {
+    const old = rows.get(owner);
+    const row = { id: crypto.randomUUID(), bio: null, city_id: null, hue: 30, locale: 'et', ...old, ...values, updated_at: new Date().toISOString() };
+    row.handle = spaces(row.handle ?? '').replace(/[A-Z]/g, (c) => c.toLowerCase());
+    row.display_name = spaces(row.display_name ?? '');
+    row.bio = spaces(row.bio) || null;
+    if (count(row.handle) < 3 || count(row.handle) > 30 || !HANDLE.test(row.handle)) return violates('profiles_handle_format');
+    if (RESERVED_HANDLES.has(row.handle.replace(/[._]/g, ''))) return violates('profiles_handle_not_reserved');
+    if (count(row.display_name) < 1 || count(row.display_name) > 50 || !NAME_VISIBLE.test(row.display_name) || NAME_FORBIDDEN.test(row.display_name)) return violates('profiles_display_name_valid');
+    if (row.bio !== null && (count(row.bio) > 300 || BIO_FORBIDDEN.test(row.bio))) return violates('profiles_bio_valid');
+    if ([...rows].some(([id, r]) => id !== owner && r.handle === row.handle)) return violates('profiles_handle_key', 'unique');
+    if (gone.has(owner)) return violates('profiles_auth_user_id_fkey', 'foreign');
+    if (row.city_id !== null && !old?.city_id && !citiesOf().some((c) => cityId(c.slug) === row.city_id)) return violates('profiles_city_id_fkey', 'foreign');
+    rows.set(owner, row);
+    return null;
+  }
+
+  return {
+    reset,
+    control(url) {
+      const get = (name) => url.searchParams.get(name);
+      const owner = userIdOf(get('email'));
+      if (get('account') === 'gone') {
+        rows.delete(owner);
+        gone.add(owner);
+      }
+      if (get('handle')) {
+        rows.delete(owner);
+        const problem = store(owner, { handle: get('handle'), display_name: get('name') ?? get('handle'), bio: get('bio'), hue: Number(get('hue') ?? 30) });
+        if (problem) throw new Error(problem.message);
+        if (get('city')) rows.get(owner).city_id = cityId(get('city')); // may be a city that is no longer listed
+      }
+      return { profile: rows.get(owner) ?? null, writes };
+    },
+    /** The one catalogue request that carries a visitor's token: the id of a chosen city. */
+    isCityLookup: (req, url) => req.method === 'GET' && url.pathname === '/rest/v1/cities' && /^\?select=id&slug=eq\.[a-z0-9-]+$/.test(url.search) && visitorOf(req) !== null,
+    city: (res, url) => json(res, 200, citiesOf().filter((c) => `eq.${c.slug}` === url.searchParams.get('slug')).map((c) => ({ id: cityId(c.slug) }))),
+    async handle(req, res, url) {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : {};
+      const visitor = visitorOf(req);
+      if (req.headers.apikey !== STUB_ANON_KEY) flag('unexpected-credential', 'profiles');
+      const right = RIGHTS[req.method];
+      if (!right) {
+        flag('profile-method', 'profiles', req.method);
+        return refuse(res, 403, '42501', 'permission denied for table profiles');
+      }
+      if (visitor === 'expired') return refuse(res, 401, 'PGRST303', 'JWT expired');
+      if (visitor === null) return refuse(res, 401, '42501', 'permission denied for table profiles');
+      const items = parseSelect(url.searchParams.get('select') ?? '*');
+      const columns = items.filter((i) => typeof i === 'string');
+      if (columns.some((c) => !RIGHTS.GET.has(c)) || Object.keys(body).some((c) => !right.has(c))) {
+        flag('profile-column', 'profiles', [...columns, ...Object.keys(body)].join(','));
+        return refuse(res, 403, '42501', 'permission denied for table profiles');
+      }
+      const id = url.searchParams.get('id');
+      if (req.method === 'PATCH' && !id?.startsWith('eq.')) flag('update-without-filter', 'profiles');
+      let own = rows.get(visitor); // the policy: never anybody else's row
+      if (own && id && id !== `eq.${own.id}`) own = undefined;
+      if (req.method === 'POST' || (req.method === 'PATCH' && own)) {
+        const problem = req.method === 'POST' && own ? violates('profiles_auth_user_id_key', 'unique') : store(visitor, body);
+        if (problem) return refuse(res, problem.code === '23514' ? 400 : 409, problem.code, problem.message);
+        writes++;
+        own = rows.get(visitor);
+      }
+      const city = own && citiesOf().find((c) => cityId(c.slug) === own.city_id);
+      const found = own ? [project({ ...own, city: city ?? null }, items)] : [];
+      if (!String(req.headers.accept).includes('vnd.pgrst.object')) return json(res, req.method === 'POST' ? 201 : 200, found);
+      return found.length === 1 ? json(res, 200, found[0]) : refuse(res, 406, 'PGRST116', 'Cannot coerce the result to a single JSON object');
+    },
+  };
+}
+
+/**
  * @param {{ port?: number }} [options] port 0 picks a free one (tests).
  * @returns {Promise<{ url: string, port: number, address: string, close: () => Promise<void> }>}
  */
@@ -324,6 +450,7 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
     requests = [];
     flags = [];
     auth.reset();
+    profiles.reset();
   };
 
   const json = (res, status, body) => {
@@ -334,6 +461,8 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
   const auth = createAuthStub(json);
 
   const flag = (reason, table, detail) => flags.push({ reason, table, ...(detail ? { detail } : {}) });
+
+  const profiles = createProfileStub({ json, flag, citiesOf: () => data.cities, visitorOf: (req) => (auth.enabled ? auth.visitorOf(req) : null), userIdOf: auth.userIdOf });
 
   function inspect(req, url, table) {
     const select = url.searchParams.get('select') ?? '';
@@ -358,8 +487,8 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
     const mode = url.searchParams.get('mode');
     if (mode) {
       const table = url.searchParams.get('table') ?? '*';
-      if (!['ok', 'empty', 'status', 'flaky', 'slow', 'drop'].includes(mode)) return json(res, 400, { error: 'unknown mode' });
-      modes.set(table, { mode, status: Number(url.searchParams.get('status') ?? 503), ms: Number(url.searchParams.get('ms') ?? 7000) });
+      if (!['ok', 'empty', 'status', 'flaky', 'slow', 'late', 'drop'].includes(mode)) return json(res, 400, { error: 'unknown mode' });
+      modes.set(table, { mode, status: Number(url.searchParams.get('status') ?? 503), ms: Number(url.searchParams.get('ms') ?? 7000), method: url.searchParams.get('method') });
       flakyUsed.delete(table);
     }
     return json(res, 200, { ok: true, modes: Object.fromEntries(modes) });
@@ -376,6 +505,7 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
     if (url.pathname === '/__auth') {
       return json(res, 200, auth.control(url));
     }
+    if (url.pathname === '/__profile') return json(res, 200, profiles.control(url));
     if (url.pathname === '/__authlog') return json(res, 200, auth.log());
     if (auth.enabled && url.pathname.startsWith('/auth/v1/')) {
       auth.receive(req, res, url).catch(() => req.socket.destroy());
@@ -390,16 +520,22 @@ export async function startStubServer({ port = STUB_PORT } = {}) {
     const match = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname);
     const table = match ? match[1] : url.pathname;
     requests.push({ method: req.method, table, query: url.search });
-    inspect(req, url, table);
+    const ofVisitor = auth.enabled && (table === 'profiles' || profiles.isCityLookup(req, url));
+    if (!ofVisitor) inspect(req, url, table);
     if (!match) return json(res, 404, { message: 'not found' });
 
-    const rule = modes.get(table) ?? modes.get('*') ?? { mode: 'ok' };
+    let rule = modes.get(table) ?? modes.get('*') ?? { mode: 'ok' };
+    if (rule.method && rule.method !== req.method) rule = { mode: 'ok' };
     const respond = () => {
       if (rule.mode === 'status') return json(res, rule.status, { code: 'STUB', message: `stub status ${rule.status}` });
       if (rule.mode === 'empty') return json(res, 200, []);
       if (rule.mode === 'flaky' && !flakyUsed.has(`${table}`)) {
         flakyUsed.add(`${table}`);
         return json(res, 503, { code: 'STUB', message: 'stub flaky first request' });
+      }
+      if (ofVisitor) {
+        if (table === 'cities') return profiles.city(res, url);
+        return void profiles.handle(req, rule.mode === 'late' ? answerLate(res, rule.ms) : res, url).catch(() => req.socket.destroy());
       }
       const rows = data[table];
       if (!rows) return json(res, 404, { message: 'unknown table' });

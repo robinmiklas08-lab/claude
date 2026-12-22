@@ -4,10 +4,15 @@ import { redirect } from 'next/navigation';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { ACCOUNT_PATH, isAuthEnabled, isGoogleEnabled, SIGN_IN_TIMEOUT_MS } from '@/lib/auth/config';
 import { startGoogle } from '@/lib/auth/google';
-import { endSession, UNAVAILABLE, withAuth } from '@/lib/auth/session';
+import { saveOwnProfile, type SaveResult } from '@/lib/auth/profile';
+import { endSession, readAuthState, UNAVAILABLE, withAuth } from '@/lib/auth/session';
+import { readProfileForm, type Profile, type ProfileErrors } from '@/lib/profile';
 import { requestCookieJar } from '@/lib/supabase/server';
 
-/** Sign-in by e-mail (Step 5B-2B) or with Google (Step 5B-2C), and sign-out. Nothing here logs an address, a code or a token. */
+/**
+ * Sign-in by e-mail (Step 5B-2B) or with Google (Step 5B-2C), sign-out, and the visitor's own profile (Step 5B-2D).
+ * Nothing here logs an address, a code, a token or a profile.
+ */
 
 export interface SignInState {
   step: 'email' | 'code';
@@ -88,4 +93,45 @@ export async function signOut(): Promise<void> {
   requireAuth();
   await endSession(await requestCookieJar());
   redirect(ACCOUNT_PATH);
+}
+
+export interface ProfileFormState {
+  errors: ProfileErrors;
+  /** `existed`: another tab or an earlier try had already created the profile, so that one is shown. */
+  saved: { profile: Profile; existed: boolean } | null;
+}
+
+const SIGNED_OUT: ProfileErrors = { form: 'You’re signed out. Copy your text if you need it, then sign in again.' };
+const PROFILE_ERRORS: Record<Exclude<SaveResult['status'], 'saved' | 'exists'>, ProfileErrors> = {
+  taken: { handle: 'That username is taken.' },
+  reserved: { handle: 'That username isn’t available.' },
+  city: { city: 'That city isn’t available any more. Choose another one.' },
+  'signed-out': SIGNED_OUT,
+  missing: { form: 'We can’t find your profile any more. Reload the page.' },
+  unavailable: { form: 'We couldn’t save your profile right now. Your text is still here: try again in a moment.' },
+};
+
+async function saveProfile(form: FormData, create: boolean): Promise<ProfileFormState> {
+  const refuse = (errors: ProfileErrors): ProfileFormState => ({ errors, saved: null });
+  const jar = await requestCookieJar();
+  const visitor = await readAuthState(jar);
+  if (visitor.status === 'unavailable') return refuse(PROFILE_ERRORS.unavailable);
+  if (visitor.status === 'guest') return refuse(SIGNED_OUT);
+  // Another tab may have signed in to a different account since this form was opened. Its profile must not get this text.
+  if (visitor.user.id !== text(form, 'account')) return refuse({ form: 'You’re now signed in to a different account, so nothing was saved. Reload the page.' });
+  const { values, errors } = readProfileForm(form, create);
+  if (Object.keys(errors).length > 0) return refuse(errors);
+  const result = await saveOwnProfile(jar, values);
+  return 'profile' in result ? { errors: {}, saved: { profile: result.profile, existed: result.status === 'exists' } } : refuse(PROFILE_ERRORS[result.status]);
+}
+
+/** Creates the visitor's own profile. The username cannot be changed afterwards. */
+export async function createProfile(_previous: ProfileFormState, form: FormData): Promise<ProfileFormState> {
+  requireAuth();
+  return saveProfile(form, true);
+}
+
+export async function updateProfile(_previous: ProfileFormState, form: FormData): Promise<ProfileFormState> {
+  requireAuth();
+  return saveProfile(form, false);
 }

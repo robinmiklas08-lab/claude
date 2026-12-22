@@ -73,10 +73,11 @@ export interface AuthOptions {
 }
 
 /**
- * Runs `work` with an Auth client on these cookies. Resolves to UNAVAILABLE when Auth does not answer in time or fails twice
- * in a row (the library alone would keep trying for up to 30 s). After that nothing is written to the cookies any more.
+ * Runs `work` with an Auth client on these cookies; `client` reads and writes data as the visitor (lib/auth/profile.ts).
+ * Resolves to UNAVAILABLE when Auth does not answer in time or fails twice in a row (the library alone would keep trying for
+ * up to 30 s). After that nothing is written to the cookies any more.
  */
-export async function withAuth<T>(jar: CookieJar, work: (auth: SupabaseClient['auth']) => Promise<T>, options: AuthOptions = {}): Promise<T | typeof UNAVAILABLE> {
+export async function withAuth<T>(jar: CookieJar, work: (auth: SupabaseClient['auth'], client: SupabaseClient) => Promise<T>, options: AuthOptions = {}): Promise<T | typeof UNAVAILABLE> {
   const { url, anonKey } = getSupabasePublicConfig();
   const env = options.env ?? process.env;
   const base = options.fetch ?? fetch;
@@ -124,7 +125,7 @@ export async function withAuth<T>(jar: CookieJar, work: (auth: SupabaseClient['a
 
   const timer = setTimeout(giveUp, options.timeoutMs ?? SESSION_TIMEOUT_MS);
   try {
-    return await Promise.race([work(client.auth), outage]);
+    return await Promise.race([work(client.auth, client), outage]);
   } finally {
     clearTimeout(timer);
   }
