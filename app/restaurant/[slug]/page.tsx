@@ -66,15 +66,17 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
               <span key={t} className="rounded-full border border-ink/15 px-3 py-1 text-xs text-muted">{t}</span>
             ))}
           </div>
-          <div className="rounded-3xl bg-card p-5">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Loyalty</p>
-            <p className="mt-2 font-serif text-lg">
-              Collect {restaurant.loyalty.stampsForReward} stamps for {restaurant.loyalty.rewardLabel.toLowerCase()}.
-            </p>
-            <Link href="/rewards" className="mt-3 inline-flex items-center gap-2 text-sm text-accentText hover:text-ink">
-              See your card <Icon name="arrow" size={15} />
-            </Link>
-          </div>
+          {restaurant.loyalty && (
+            <div className="rounded-3xl bg-card p-5">
+              <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Loyalty</p>
+              <p className="mt-2 font-serif text-lg">
+                Collect {restaurant.loyalty.stampsForReward} stamps for {restaurant.loyalty.rewardLabel.toLowerCase()}.
+              </p>
+              <Link href="/rewards" className="mt-3 inline-flex items-center gap-2 text-sm text-accentText hover:text-ink">
+                See your card <Icon name="arrow" size={15} />
+              </Link>
+            </div>
+          )}
         </div>
         <aside className="flex flex-col gap-6 rounded-3xl border border-ink/10 p-6">
           <div>

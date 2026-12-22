@@ -215,4 +215,27 @@ S3_LEFT=$(psql_val rt_step3 -c "select (select count(*) from pg_class c join pg_
 [ "$S3_LEFT" -eq 0 ] || fail "rollback after step 3 left $S3_LEFT object(s) behind"
 echo "step 3 removal, then Step 2 rollback: 0 objects left"
 
-echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean; step 3: $S3_TOTAL assertions, $S3_RPASS report checks"
+echo "== 6. Step 4 anon privilege report on scratch database rt_step4 (read-only report; negative checks on a mutated copy)"
+EXPECTED_STEP4_PASS=${EXPECTED_STEP4_PASS:-48}   # automatic PASS rows in step4_anon_privileges_report.sql (sections A-F)
+S4_REPORT="$T/step4_anon_privileges_report.sql"; [ -f "$S4_REPORT" ] || fail "missing $S4_REPORT"
+new_db rt_step4; apply_all rt_step4
+psql_val rt_step4 -F '|' -c "set default_transaction_read_only = on" -f "$S4_REPORT" > "$OUT/step4_report.txt" || fail "step 4 report: psql error"
+S4_PASS=$(awk -F'|' '$1!="SUMMARY" && $1!="G" && $4=="PASS"' "$OUT/step4_report.txt" | wc -l); S4_FAIL=$(awk -F'|' '$4=="FAIL"' "$OUT/step4_report.txt" | wc -l)
+S4_SUM=$(awk -F'|' '$1=="SUMMARY"{print $4}' "$OUT/step4_report.txt"); S4_REV=$(awk -F'|' '$1=="G" && $NF=="REVIEW"' "$OUT/step4_report.txt" | wc -l)
+[ "$S4_FAIL" -eq 0 ] || { awk -F'|' '$4=="FAIL"' "$OUT/step4_report.txt" >&2; fail "step 4 report: $S4_FAIL FAIL row(s)"; }
+[ "$S4_PASS" -eq "$EXPECTED_STEP4_PASS" ] && [ "$S4_SUM" = PASS ] || fail "step 4 report: $S4_PASS PASS rows (expected $EXPECTED_STEP4_PASS), summary '$S4_SUM'"
+[ "$S4_REV" -ge 1 ] || fail "step 4 report: no REVIEW rows"
+# The report must also notice a weakened grant (five different mutations, each on its own copy of the scratch database).
+s4_mutant() { local label=$1 sql=$2 n
+  new_db rt_step4m; apply_all rt_step4m; psql_db rt_step4m -c "$sql" >/dev/null
+  n=$(psql_val rt_step4m -F '|' -f "$S4_REPORT" | awk -F'|' '$1=="SUMMARY" && $4=="FAIL"' | wc -l)
+  [ "$n" -eq 1 ] || fail "step 4 report did not detect: $label"; }
+s4_mutant "anon can read restaurants.archived_at" "grant select (archived_at) on public.restaurants to anon"
+s4_mutant "anon cannot read dishes.name" "revoke select (name) on public.dishes from anon"
+s4_mutant "authenticated can insert cuisines" "grant insert (name) on public.cuisines to authenticated"
+s4_mutant "an UPDATE policy on dishes" "create policy x on public.dishes for update to anon using (true)"
+s4_mutant "anon can run another private function" "grant execute on function private.set_updated_at() to anon"
+psql_db postgres -c "drop database if exists rt_step4m" >/dev/null
+echo "step 4 privilege report: $S4_PASS PASS, 0 FAIL, $S4_REV REVIEW rows; 5 of 5 weakened-grant mutants detected"
+
+echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean; step 3: $S3_TOTAL assertions, $S3_RPASS report checks; step 4: $S4_PASS privilege checks"

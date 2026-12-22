@@ -8,6 +8,7 @@ They never run on Supabase.
 | `run_tests.sh` | Applies the migrations to scratch databases, runs the verification and test SQL, then the rollback cycle. Exits non-zero on any failure. |
 | `step2_tests.sql` | Assertions (role behaviour, RLS, grants, constraints, demo isolation, URL checks, ownership). |
 | `step2_verify.sql` | Read-only verification queries (sections A, A2, A3 must be PASS; B and B2 are for review by eye). Safe to run on the Development project after applying the migrations. |
+| `step4_anon_privileges_report.sql` | Step 4B. Read-only, single result set: checks that `anon`/`authenticated` can read every column the app selects (and nothing it must not read), have no write privileges, and that RLS and the five public-read policies are in place. Safe to run on the Development project; `run_tests.sh` section 6 runs it on a scratch database and proves it fails on five weakened-grant mutants. |
 | `bootstrap_supabase_like.sql` | **LOCAL TEST ONLY.** Creates stand-ins for the Supabase roles (`anon`, `authenticated`, `service_role`) and their default privileges. **Never run it on a Supabase project.** |
 
 ## Run

@@ -26,13 +26,15 @@ export interface WalletProvider {
 }
 
 function buildPayload(card: LoyaltyCard, restaurant: Restaurant): PassPayload {
+  const loyalty = restaurant.loyalty;
+  if (!loyalty) throw new Error('This restaurant has no loyalty programme, so no pass can be created.');
   return {
     serialNumber: `RESTO-${restaurant.id}-DEMO`,
     organizationName: 'RESTO',
     title: restaurant.name,
     stamps: card.stamps,
-    stampsForReward: restaurant.loyalty.stampsForReward,
-    rewardLabel: restaurant.loyalty.rewardLabel,
+    stampsForReward: loyalty.stampsForReward,
+    rewardLabel: loyalty.rewardLabel,
   };
 }
 

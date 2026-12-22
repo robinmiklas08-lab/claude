@@ -76,7 +76,7 @@ export function filterRestaurants(list: Restaurant[], f: DiscoveryFilters, dista
   const q = norm(f.query.trim());
   const out = list.filter((r) => {
     if (!passesRestaurantBasics(r, f, distanceOf)) return false;
-    if (f.prices.length && !f.prices.includes(r.priceLevel)) return false;
+    if (f.prices.length && (r.priceLevel === null || !f.prices.includes(r.priceLevel))) return false;
     if (r.rating < f.minRating) return false;
     if (q) {
       const hay = norm([r.name, r.cuisine, r.tagline, r.tags.join(' ')].join(' '));

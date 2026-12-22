@@ -30,6 +30,24 @@ test('no select("*"): queries must list their columns', () => {
   expect(offenders).toEqual([]);
 });
 
+test('no select() without columns (it means every column)', () => {
+  const offenders = sourceFiles.filter((f) => /\.select\(\s*\)/.test(read(f))).map(rel);
+  expect(offenders).toEqual([]);
+});
+
+test('the Supabase data layer never mentions demo seed columns', () => {
+  const files = sourceFiles.filter((f) => /^lib\/(data\/supabase-|supabase\/)/.test(rel(f)));
+  expect(files.map(rel)).toContain('lib/data/supabase-repository.ts');
+  const offenders = files.filter((f) => /_seed\b/.test(read(f).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''))).map(rel);
+  expect(offenders).toEqual([]);
+});
+
+test('only lib/repository.ts wires the Supabase repository and the public client', () => {
+  const importers = (target: RegExp) => sourceFiles.filter((f) => target.test(read(f))).map(rel).sort();
+  expect(importers(/from '@\/lib\/data\/supabase-repository'/)).toEqual(['lib/repository.ts']);
+  expect(importers(/from '@\/lib\/supabase\/public'/)).toEqual(['lib/data/supabase-repository.ts', 'lib/repository.ts']);
+});
+
 test('the service-role key is read only in lib/supabase/admin.ts and never exposed to the client', () => {
   const files = [...sourceFiles, ...EXTRA_FILES.map((f) => path.join(ROOT, f))].filter((f) => fs.existsSync(f));
   const readers = files.filter((f) => /SUPABASE_SERVICE_ROLE_KEY/.test(read(f)) && !/\.(md|example)$/.test(f)).map(rel);
@@ -81,8 +99,11 @@ function importsOf(file: string): { specs: string[]; packages: string[] } {
 test('client bundles never reach server-only code or the data layer', () => {
   const clientFiles = sourceFiles.filter((f) => /^\s*['"]use client['"]/.test(read(f)));
   expect(clientFiles.length).toBeGreaterThan(10);
-  const forbiddenFiles = new Set(['lib/repository.ts', 'lib/supabase/server.ts', 'lib/supabase/admin.ts', 'lib/browser-data.ts']);
-  const forbiddenPackages = new Set(['server-only', 'next/headers']);
+  const forbiddenFiles = new Set([
+    'lib/repository.ts', 'lib/supabase/server.ts', 'lib/supabase/admin.ts', 'lib/supabase/public.ts', 'lib/browser-data.ts',
+    'lib/data/supabase-repository.ts',
+  ]);
+  const forbiddenPackages = new Set(['server-only', 'next/headers', '@supabase/supabase-js']);
   const problems: string[] = [];
   for (const entry of clientFiles) {
     const seen = new Set<string>();

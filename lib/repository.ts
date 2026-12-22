@@ -1,60 +1,58 @@
 /**
- * Data access layer. Every read goes through here so the seed data can be
- * replaced by Supabase queries without touching pages or components.
- * All functions are async for that reason, even though they resolve instantly.
+ * Data access layer. Every read goes through here, so pages and components never know
+ * where the data comes from. All functions are async.
+ *
+ * The source is chosen per call from RESTO_DATA_SOURCE (see lib/config.ts):
+ *  - demo (default): the built-in demo data, unchanged.
+ *  - supabase: a read-only catalogue from Supabase. Failures throw; there is no silent fallback to demo data.
  */
-import {
-  CITIES,
-  DISHES,
-  INITIAL_LOYALTY,
-  INITIAL_TRANSACTIONS,
-  POSTS,
-  REDEEMABLE_REWARDS,
-  RESTAURANTS,
-  REVIEWS,
-  USERS,
-} from '@/lib/data/seed';
-import type { City, Dish, Post, Restaurant, Review, User } from '@/lib/types';
+import { getDataSource, getSupabasePublicConfig } from '@/lib/config';
+import { demoRepository } from '@/lib/data/demo-repository';
+import type { Repository } from '@/lib/data/repository-types';
+import { createSupabaseRepository } from '@/lib/data/supabase-repository';
+import { createSupabasePublicClient, type PublicSupabaseClient } from '@/lib/supabase/public';
 
 // The rating helpers live in lib/ratings.ts (pure, client-safe). Re-exported so existing imports keep working.
 export { rateDish, rateRestaurant } from '@/lib/ratings';
+export type { Repository } from '@/lib/data/repository-types';
 
-const delay = <T,>(value: T): Promise<T> => Promise.resolve(value);
+// One stateless client per distinct configuration (the settings can differ between test runs).
+let cached: { key: string; client: PublicSupabaseClient } | undefined;
+function publicClient(): PublicSupabaseClient {
+  const config = getSupabasePublicConfig();
+  const key = `${config.url}\n${config.anonKey}`;
+  if (!cached || cached.key !== key) cached = { key, client: createSupabasePublicClient(config) };
+  return cached.client;
+}
 
-export const repo = {
-  listCities: (): Promise<City[]> => delay(CITIES),
-  getCity: (slug: string): Promise<City | undefined> => delay(CITIES.find((c) => c.slug === slug)),
+const supabaseRepository = createSupabaseRepository(publicClient);
 
-  listRestaurants: (): Promise<Restaurant[]> => delay(RESTAURANTS),
-  getRestaurantBySlug: (slug: string): Promise<Restaurant | undefined> =>
-    delay(RESTAURANTS.find((r) => r.slug === slug)),
-  getRestaurantById: (id: string): Promise<Restaurant | undefined> =>
-    delay(RESTAURANTS.find((r) => r.id === id)),
+const pick = (): Repository => (getDataSource() === 'supabase' ? supabaseRepository : demoRepository);
 
-  listDishes: (): Promise<Dish[]> => delay(DISHES),
-  getDish: (id: string): Promise<Dish | undefined> => delay(DISHES.find((d) => d.id === id)),
-  listDishesForRestaurant: (restaurantId: string): Promise<Dish[]> =>
-    delay(DISHES.filter((d) => d.restaurantId === restaurantId)),
+export const repo: Repository = {
+  listCities: () => pick().listCities(),
+  getCity: (slug) => pick().getCity(slug),
 
-  listUsers: (): Promise<User[]> => delay(USERS),
-  getUser: (id: string): Promise<User | undefined> => delay(USERS.find((u) => u.id === id)),
+  listRestaurants: () => pick().listRestaurants(),
+  getRestaurantBySlug: (slug) => pick().getRestaurantBySlug(slug),
+  getRestaurantById: (id) => pick().getRestaurantById(id),
 
-  listReviews: (): Promise<Review[]> => delay(REVIEWS),
-  /**
-   * Write path for reviews. In-memory today: the caller keeps the optimistic
-   * copy in client state. Supabase: INSERT with RLS + verification checks.
-   */
-  createReview: (review: Review): Promise<Review> => delay(review),
-  listReviewsFor: (type: 'restaurant' | 'dish', id: string): Promise<Review[]> =>
-    delay(REVIEWS.filter((r) => r.target.type === type && r.target.id === id)),
-  listReviewsByAuthor: (authorId: string): Promise<Review[]> =>
-    delay(REVIEWS.filter((r) => r.authorId === authorId)),
+  listDishes: () => pick().listDishes(),
+  getDish: (id) => pick().getDish(id),
+  listDishesForRestaurant: (restaurantId) => pick().listDishesForRestaurant(restaurantId),
 
-  listPosts: (): Promise<Post[]> => delay(POSTS),
-  listPostsForRestaurant: (restaurantId: string): Promise<Post[]> =>
-    delay(POSTS.filter((p) => p.restaurantId === restaurantId)),
+  listUsers: () => pick().listUsers(),
+  getUser: (id) => pick().getUser(id),
 
-  listRewardTransactions: () => delay(INITIAL_TRANSACTIONS),
-  listLoyaltyCards: () => delay(INITIAL_LOYALTY),
-  listRedeemableRewards: () => delay(REDEEMABLE_REWARDS),
+  listReviews: () => pick().listReviews(),
+  createReview: (review) => pick().createReview(review),
+  listReviewsFor: (type, id) => pick().listReviewsFor(type, id),
+  listReviewsByAuthor: (authorId) => pick().listReviewsByAuthor(authorId),
+
+  listPosts: () => pick().listPosts(),
+  listPostsForRestaurant: (restaurantId) => pick().listPostsForRestaurant(restaurantId),
+
+  listRewardTransactions: () => pick().listRewardTransactions(),
+  listLoyaltyCards: () => pick().listLoyaltyCards(),
+  listRedeemableRewards: () => pick().listRedeemableRewards(),
 };

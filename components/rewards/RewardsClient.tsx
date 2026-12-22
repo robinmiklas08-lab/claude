@@ -70,15 +70,16 @@ export function RewardsClient({
         <div className="grid gap-5 md:grid-cols-2">
           {state.loyalty.map((card) => {
             const r = restaurantsById.get(card.restaurantId);
-            if (!r) return null;
+            const loyalty = r?.loyalty;
+            if (!r || !loyalty) return null;
             return (
               <LoyaltyCardView
                 key={card.restaurantId}
                 card={card}
                 restaurant={r}
                 onStamp={() => {
-                  if (card.stamps + 1 >= r.loyalty.stampsForReward) toast(`Reward unlocked: ${r.loyalty.rewardLabel}`);
-                  stamp(r.id, r.loyalty.stampsForReward);
+                  if (card.stamps + 1 >= loyalty.stampsForReward) toast(`Reward unlocked: ${loyalty.rewardLabel}`);
+                  stamp(r.id, loyalty.stampsForReward);
                 }}
               />
             );
@@ -145,14 +146,14 @@ function EarnRow({ label, points }: { label: string; points: string }) {
 }
 
 function LoyaltyCardView({ card, restaurant, onStamp }: { card: LoyaltyCardType; restaurant: Restaurant; onStamp: () => void }) {
-  const goal = restaurant.loyalty.stampsForReward;
+  const goal = restaurant.loyalty?.stampsForReward ?? 0;
   return (
     <article className="flex flex-col gap-5 overflow-hidden rounded-3xl bg-card p-5 shadow-soft md:flex-row md:items-center">
       <Photo src={restaurant.cover} alt="" aspect="aspect-[4/3] md:aspect-square" className="w-full rounded-2xl md:w-28 md:shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div>
           <p className="truncate font-serif text-xl">{restaurant.name}</p>
-          <p className="text-xs text-muted">Reward: {restaurant.loyalty.rewardLabel}</p>
+          <p className="text-xs text-muted">Reward: {restaurant.loyalty?.rewardLabel}</p>
         </div>
         <div className="grid grid-cols-8 gap-1.5 md:grid-cols-4" aria-label={`${card.stamps} of ${goal} stamps`}>
           {Array.from({ length: goal }, (_, i) => (

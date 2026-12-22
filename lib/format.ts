@@ -6,9 +6,9 @@ export function formatPrice(value: number): string {
   return EUR.format(value);
 }
 
-/** Price level as € symbols, e.g. 2 -> "€€". */
-export function priceLabel(level: 1 | 2 | 3 | 4): string {
-  return '€'.repeat(level);
+/** Price level as € symbols, e.g. 2 -> "€€". An unset level (null) shows an em dash. */
+export function priceLabel(level: 1 | 2 | 3 | 4 | null): string {
+  return level === null ? '—' : '€'.repeat(level);
 }
 
 export function formatRating(value: number): string {

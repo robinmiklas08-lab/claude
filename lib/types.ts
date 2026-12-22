@@ -33,7 +33,8 @@ export interface Restaurant {
   address: string;
   lat: number;
   lng: number;
-  priceLevel: 1 | 2 | 3 | 4;
+  /** 1-4, or null when the venue has not set a price level (Supabase mode only). */
+  priceLevel: 1 | 2 | 3 | 4 | null;
   rating: number;
   reviewCount: number;
   followerCount: number;
@@ -42,7 +43,8 @@ export interface Restaurant {
   gallery: string[];
   hours: OpeningHours;
   tags: string[];
-  loyalty: LoyaltyProgram;
+  /** Absent when the venue has no loyalty programme (always the case in Supabase mode for now). */
+  loyalty?: LoyaltyProgram;
   /** IANA timezone. When set, opening hours are evaluated in this zone; otherwise the viewer's clock is used. */
   timezone?: string;
   /** True for fictional demo records (Supabase mode only). Absent in the built-in demo data. */
