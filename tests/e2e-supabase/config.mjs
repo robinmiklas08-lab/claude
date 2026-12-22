@@ -14,6 +14,7 @@ export const STUB_AUTH = {
   code: '123456',
   linkHash: 'stub-link-hash-0000000000000001',
   inviteHash: 'stub-invite-hash-00000000000001',
+  googleToken: 'stub-google-token', // Google's own token, which the app must never keep
 };
 /** Isolated build output for this suite (see next.config.mjs). */
 export const STUB_DIST_DIR = '.next-stub';

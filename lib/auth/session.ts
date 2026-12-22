@@ -1,8 +1,8 @@
 import { createServerClient, stringFromBase64URL, type CookieOptions } from '@supabase/ssr';
 import { isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import {
-  isSessionCookie, SESSION_TIMEOUT_MS, sessionCookieMaxAge, sessionCookieOptions, SIGNED_OUT_COOKIE, signedOutCookieOptions, signedOutSessions,
-  withSignedOutSession,
+  FLOW_MAX_AGE, isFlowCookie, isMainFlowCookie, isSessionCookie, SESSION_TIMEOUT_MS, sessionCookieMaxAge, sessionCookieOptions, SIGNED_OUT_COOKIE,
+  signedOutCookieOptions, signedOutSessions, withSignedOutSession,
 } from '@/lib/auth/config';
 import { getSupabasePublicConfig } from '@/lib/config';
 
@@ -48,9 +48,17 @@ const REFRESH_REFUSED = 'resto_refresh_not_allowed';
 async function isOutage(url: string, response: Response): Promise<boolean> {
   if (response.ok) return false;
   if (response.status >= 500) return true;
-  if (!/\/auth\/v1\/(token|user)(\?|$)/.test(url)) return false; // sign-in requests: the caller reads the refusal
+  if (!/\/auth\/v1\/(token\?grant_type=refresh_token|user)(&|\?|$)/.test(url)) return false; // sign-in requests: the caller reads the refusal
   const body = (await response.clone().json().catch(() => null)) as { error_code?: unknown; code?: unknown } | null;
   return !SESSION_ENDED.has(String(body?.error_code ?? body?.code));
+}
+
+/** After a sign-in with Google, Supabase also hands over Google's own tokens. The app never uses them, so they are not stored. */
+async function withoutProviderTokens(response: Response): Promise<Response> {
+  const session = (await response.json()) as Record<string, unknown>;
+  delete session.provider_token;
+  delete session.provider_refresh_token;
+  return Response.json(session, { status: response.status });
 }
 
 export interface AuthOptions {
@@ -89,7 +97,7 @@ export async function withAuth<T>(jar: CookieJar, work: (auth: SupabaseClient['a
     if (!controller.signal.aborted) {
       try {
         const response = await base(input, { ...init, cache: 'no-store', signal: controller.signal });
-        if (!(await isOutage(target, response))) return response;
+        if (!(await isOutage(target, response))) return response.ok && target.includes('/auth/v1/token?grant_type=pkce') ? await withoutProviderTokens(response) : response;
       } catch {
         // Counted below, like a refusal.
       }
@@ -105,12 +113,11 @@ export async function withAuth<T>(jar: CookieJar, work: (auth: SupabaseClient['a
       getAll: () => jar.getAll(),
       setAll: (cookies, headers) => {
         if (controller.signal.aborted) return;
-        const maxAge = sessionCookieMaxAge(env);
-        jar.setAll(cookies.map(({ name, value, options: { maxAge: libraryMaxAge, ...rest } }) => ({
-          name,
-          value,
-          options: libraryMaxAge === 0 ? { ...rest, maxAge: 0 } : maxAge === undefined ? rest : { ...rest, maxAge },
-        })), headers);
+        const wanted = cookies.filter(({ name }) => !isFlowCookie(name) || isMainFlowCookie(name));
+        jar.setAll(wanted.map(({ name, value, options: { maxAge: libraryMaxAge, ...rest } }) => {
+          const maxAge = isFlowCookie(name) ? FLOW_MAX_AGE : sessionCookieMaxAge(env);
+          return { name, value, options: libraryMaxAge === 0 ? { ...rest, maxAge: 0 } : maxAge === undefined ? rest : { ...rest, maxAge } };
+        }), headers);
       },
     },
   });

@@ -101,10 +101,10 @@ export class AuthStub {
  * The same build with sign-in switched on, and the Auth stand-in. A separate app process: every other file of this suite runs
  * with sign-in off, where any request to Auth is flagged. After each test nothing may be flagged and no secret logged.
  */
-export const authTest = base.extend<{ auth: AuthStub }, { authApp: AppProcess }>({
+const signInTest = (mode: true | 'google') => base.extend<{ auth: AuthStub }, { authApp: AppProcess }>({
   authApp: [
     async ({}, use) => {
-      const app = await startApp({ auth: true });
+      const app = await startApp({ auth: mode });
       await use(app);
       await app.stop();
     },
@@ -120,12 +120,14 @@ export const authTest = base.extend<{ auth: AuthStub }, { authApp: AppProcess }>
       await use(auth);
       expect((await auth.log()).flags).toEqual([]);
       await stub.expectNoFlags(); // the catalogue is still read as a guest, never with the visitor's token
-      expect(authApp.logs()).not.toMatch(new RegExp(`${STUB_ANON_KEY}|stub-refresh|eyJ|@example|${STUB_AUTH.code}|${STUB_AUTH.linkHash}`));
+      expect(authApp.logs()).not.toMatch(new RegExp(`${STUB_ANON_KEY}|stub-refresh|eyJ|@example|${STUB_AUTH.code}|${STUB_AUTH.linkHash}|${STUB_AUTH.googleToken}|stub-auth-code`));
       await stub.reset();
     },
     { auto: true },
   ],
 });
+export const authTest = signInTest(true);
+export const googleTest = signInTest('google');
 
 /** The fake key must never be printed by the app. */
 export function expectCleanLogs(logs: string) {

@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { APP_PORT, STUB_ANON_KEY, STUB_DIST_DIR, STUB_PORT, STUB_URL } from '../e2e-supabase/config.mjs';
+import { APP_PORT, APP_URL, STUB_ANON_KEY, STUB_AUTH, STUB_DIST_DIR, STUB_PORT, STUB_URL } from '../e2e-supabase/config.mjs';
 import { assertLoopbackStub, assertPortFree, buildStubEnv } from '../e2e-supabase/launcher.mjs';
 import { startStubServer, type StubServer } from '../e2e-supabase/stub-server.mjs';
 
@@ -252,6 +253,41 @@ test.describe('Auth stand-in', () => {
       expect((await logout(renewed.access_token)).status).toBe(204);
       expect((await refresh(renewed.refresh_token)).error_code).toBe('refresh_token_not_found');
       expect(JSON.stringify(await authLog())).not.toMatch(/eyJ|stub-refresh|@/);
+    });
+  });
+
+  test.describe('Google', () => {
+    const SECRET = 'a-secret-that-only-the-browser-has-0123456789';
+    const back = `${APP_URL}/auth/callback`;
+    const authorize = async (secret = SECRET, extra = '', redirect = back) => {
+      const challenge = createHash('sha256').update(secret).digest('base64url');
+      const res = await fetch(`${stub.url}/auth/v1/authorize?provider=google&code_challenge=${challenge}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirect)}${extra}`, { redirect: 'manual' });
+      return new URL(res.headers.get('location') ?? 'none:');
+    };
+    const exchange = async (code: string | null, secret = SECRET) => (await (await post('token?grant_type=pkce', { auth_code: code, code_verifier: secret })).json()) as Record<string, string>;
+
+    test('a code works once and only with its secret', async () => {
+      await get('/__auth?enabled=1');
+      const code = (await authorize()).searchParams.get('code');
+      expect((await exchange(code, 'another')).error_code).toBe('bad_code_verifier');
+      expect(await exchange(code)).toMatchObject({ provider_token: STUB_AUTH.googleToken, refresh_token: expect.stringContaining('stub-refresh') });
+      expect((await exchange(code)).error_code).toBe('flow_state_not_found');
+      const late = (await authorize()).searchParams.get('code');
+      await get('/__auth?age=301');
+      expect((await exchange(late)).error_code).toBe('flow_state_expired');
+      expect((await authLog()).flags).toEqual([]);
+    });
+
+    test('no account, a cancelled visit, a foreign address to return to and a start without PKCE', async () => {
+      await get('/__auth?enabled=1&google=stranger@example.test');
+      expect((await authorize()).searchParams.get('error_code')).toBe('signup_disabled');
+      await get('/__auth?google=cancel');
+      expect((await authorize()).searchParams.get('error')).toBe('access_denied');
+      await get(`/__auth?google=${STUB_AUTH.accounts[0]}`);
+      const elsewhere = await authorize(SECRET, '', 'https://evil.example/auth/callback');
+      expect(elsewhere.origin).toBe(APP_URL);
+      await fetch(`${stub.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(back)}`, { redirect: 'manual' });
+      expect((await authLog()).flags).toEqual(['redirect-not-allowed', 'google-without-pkce']);
     });
   });
 });

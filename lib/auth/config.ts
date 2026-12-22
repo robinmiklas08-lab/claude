@@ -1,7 +1,7 @@
 import type { CookieOptions } from '@supabase/ssr';
 import { resolveDataSource } from '@/lib/config';
 
-/** Sign-in settings (Step 5B-2B). Pure functions over environment variable names listed in `.env.example`. */
+/** Sign-in settings (Steps 5B-2B and 5B-2C). Pure functions over environment variable names listed in `.env.example`. */
 
 type Env = Record<string, string | undefined>;
 
@@ -18,6 +18,33 @@ export const AUTH_UNAVAILABLE_HEADER = 'x-resto-auth-unavailable';
 export function isAuthEnabled(env: Env): boolean {
   return env.RESTO_AUTH_ENABLED === 'true' && resolveDataSource(env).source === 'supabase';
 }
+
+/** The address of the app itself, from RESTO_SITE_URL. Never from the request, whose Host header anyone can write. */
+export function siteOrigin(env: Env): string | null {
+  let url: URL;
+  try {
+    url = new URL(env.RESTO_SITE_URL?.trim() ?? '');
+  } catch {
+    return null;
+  }
+  const local = env.RESTO_ENVIRONMENT?.trim().toLowerCase() === 'development' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  const onlyOrigin = url.href === `${url.origin}/`; // no path, query, user name or password
+  return onlyOrigin && (url.protocol === 'https:' || (url.protocol === 'http:' && local)) ? url.origin : null;
+}
+
+/** Google needs its own switch as well: it must stay off until the provider is set up in Supabase (docs/STEP5B.md). */
+export function isGoogleEnabled(env: Env): boolean {
+  return env.RESTO_AUTH_GOOGLE_ENABLED === 'true' && isAuthEnabled(env) && siteOrigin(env) !== null;
+}
+
+export const GOOGLE_CALLBACK_PATH = '/auth/callback';
+export type GoogleProblem = 'cancelled' | 'no-account' | 'unavailable' | 'failed';
+
+/** The one-time secrets of a sign-in that has started but not ended. */
+export const isFlowCookie = (name: string): boolean => /^sb-.+-auth-token-.*code-verifier$/.test(name);
+/** The library also keeps a copy of the secret and a list, for browsers with several clients. Only this one is ever read here. */
+export const isMainFlowCookie = (name: string): boolean => name.endsWith('-auth-token-code-verifier');
+export const FLOW_MAX_AGE = 600; // Supabase gives a visitor 5 minutes
 
 /**
  * How long the browser keeps the session cookie, in seconds. Supabase decides how long a session lives, and the app cannot

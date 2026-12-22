@@ -2,11 +2,12 @@
 
 import { redirect } from 'next/navigation';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
-import { ACCOUNT_PATH, isAuthEnabled, SIGN_IN_TIMEOUT_MS } from '@/lib/auth/config';
+import { ACCOUNT_PATH, isAuthEnabled, isGoogleEnabled, SIGN_IN_TIMEOUT_MS } from '@/lib/auth/config';
+import { startGoogle } from '@/lib/auth/google';
 import { endSession, UNAVAILABLE, withAuth } from '@/lib/auth/session';
 import { requestCookieJar } from '@/lib/supabase/server';
 
-/** Sign-in by e-mail and sign-out (Step 5B-2B). Nothing here logs an address, a code or a token. */
+/** Sign-in by e-mail (Step 5B-2B) or with Google (Step 5B-2C), and sign-out. Nothing here logs an address, a code or a token. */
 
 export interface SignInState {
   step: 'email' | 'code';
@@ -73,6 +74,13 @@ export async function confirmLink(_previous: string | null, form: FormData): Pro
   const error = await signInWith({ token_hash: text(form, 'token_hash'), type }, 'This link has expired or was already used. Ask for a new one.');
   if (error) return error;
   redirect(ACCOUNT_PATH);
+}
+
+/** Sends the browser to Google by way of Supabase; it comes back to app/auth/callback. An action, so no other site can start it. */
+export async function signInWithGoogle(): Promise<void> {
+  requireAuth();
+  if (!isGoogleEnabled(process.env)) throw new Error('Sign-in with Google is switched off.');
+  redirect((await startGoogle(await requestCookieJar())) ?? '/sign-in?google=unavailable');
 }
 
 /** Signs out this device only. It works even when Auth is down, and a late answer to another tab cannot undo it. */

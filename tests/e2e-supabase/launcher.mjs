@@ -54,6 +54,12 @@ export function buildStubEnv(base = process.env) {
   };
 }
 
+/** Sign-in for the app under test: off, by e-mail (true), or with Google as well ('google'). */
+const authEnv = (auth, port) => ({
+  ...(auth ? { RESTO_AUTH_ENABLED: 'true' } : {}),
+  ...(auth === 'google' ? { RESTO_AUTH_GOOGLE_ENABLED: 'true', RESTO_SITE_URL: `http://127.0.0.1:${port}` } : {}),
+});
+
 /** Throws a clear message when something already listens on the port. */
 export function assertPortFree(port) {
   return new Promise((resolve, reject) => {
@@ -100,7 +106,7 @@ export async function startApp({ port = APP_PORT, readyTimeoutMs = 60_000, auth 
   }
   await assertPortFree(port);
   fs.rmSync(path.join(ROOT, STUB_DIST_DIR, 'cache', 'fetch-cache'), { recursive: true, force: true });
-  const child = spawn(process.execPath, [NEXT_BIN, 'start', '-p', String(port), '-H', '127.0.0.1'], { cwd: ROOT, env: { ...buildStubEnv(), ...(auth ? { RESTO_AUTH_ENABLED: 'true' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [NEXT_BIN, 'start', '-p', String(port), '-H', '127.0.0.1'], { cwd: ROOT, env: { ...buildStubEnv(), ...authEnv(auth, port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', (d) => (output += d));
   child.stderr.on('data', (d) => (output += d));

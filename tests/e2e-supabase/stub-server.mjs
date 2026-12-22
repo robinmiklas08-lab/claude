@@ -12,9 +12,12 @@
  *      GET /__control?table=<t|*>&mode=<ok|empty|status|flaky|slow|drop>[&status=503][&ms=7000]
  *      GET /__control?rated=1|0       -> real-looking ratings on or off
  *      GET /__auth?enabled=1[&mode=<ok|status|slow|late|drop>][&only=<token|verify|...>][&times=1][&status=503][&code=...][&ms=7000][&ttl=3600][&alg=HS256][&session=<ttl>][&age=<seconds>]
+ *                                           [&google=<address|cancel>] [&stop=1|0]
  *                                     -> switches the Auth stand-in on (createAuthStub); __reset switches it off again.
  *                                        slow: waits, then handles the request; late: handles it, then waits with the answer.
- *                                        times: only the next N requests. age: every session was last refreshed that long ago.
+ *                                        times: only the next N requests. age: every session was last refreshed, and every
+ *                                        code from Google issued, that long ago. google: what the visitor does at "Google";
+ *                                        stop: wait there, on a page with the link back.
  *                                        While it is off, any Auth request is flagged like every other unknown request.
  *      GET /__authlog                 -> {requests, flags} of the Auth stand-in; never a token, code or address
  *
@@ -23,7 +26,7 @@
  */
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { STUB_ANON_KEY, STUB_AUTH, STUB_PORT } from './config.mjs';
+import { APP_URL, STUB_ANON_KEY, STUB_AUTH, STUB_PORT } from './config.mjs';
 import { applyRatings, createData } from './stub-data.mjs';
 
 const HOST = '127.0.0.1';
@@ -91,8 +94,13 @@ function sortRows(rows, order) {
  * under the row lock there. The newest token rotates. An older one returns the newest token without rotating if it is one step
  * old (its answer was probably lost) or if the last refresh was under 10 s ago (parallel requests). Otherwise it counts as
  * stolen: the whole session ends, for the newest token too. Not modelled: the older token format, its upgrade and lock conflicts.
+ *
+ * Google (internal/api/external.go and token.go): /authorize stands for Supabase and Google together and sends the browser back
+ * at once. A code works once, for 5 minutes, and only with the secret whose SHA-256 came with /authorize. Sign-ups are off, so an
+ * address without an account is refused. An address to return to that is not on the app's own origin is replaced by the Site URL.
  */
 const REUSE_INTERVAL_MS = 10_000; // Supabase's default
+const CODE_LIFETIME_MS = 300_000; // Supabase's default
 
 function createAuthStub(json) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -100,7 +108,7 @@ function createAuthStub(json) {
   const userId = (email) => `00000000-0000-4000-8000-${crypto.createHash('sha256').update(email).digest('hex').slice(0, 12)}`;
   let state;
   const reset = () => {
-    state = { enabled: false, rule: { mode: 'ok' }, ttl: 3600, alg: 'ES256', requests: [], flags: [], pending: new Map(), sessions: new Map() };
+    state = { enabled: false, rule: { mode: 'ok' }, ttl: 3600, alg: 'ES256', requests: [], flags: [], pending: new Map(), sessions: new Map(), google: STUB_AUTH.accounts[0], stop: false, codes: new Map() };
   };
   reset();
 
@@ -154,6 +162,50 @@ function createAuthStub(json) {
     return json(res, 200, issue(session));
   }
 
+  function authorize(req, res, url) {
+    const get = (name) => url.searchParams.get(name);
+    if (get('provider') !== 'google') return refuse(res, 400, 'validation_failed', 'Unsupported provider');
+    if (get('code_challenge_method') !== 's256' || !/^[\w-]{43}$/.test(get('code_challenge') ?? '')) state.flags.push('google-without-pkce');
+    if (/[?&](access_type|scopes|prompt)=/.test(url.search)) state.flags.push('google-asks-for-more');
+    let back;
+    try {
+      back = new URL(get('redirect_to'));
+    } catch {
+      back = new URL(APP_URL);
+    }
+    if (back.origin !== APP_URL) {
+      state.flags.push('redirect-not-allowed');
+      back = new URL(APP_URL);
+    }
+    const refused = (error, code, text) => {
+      const answer = new URLSearchParams({ error, error_description: text, ...(code ? { error_code: code } : {}) });
+      back.search = answer.toString();
+      back.hash = answer.toString();
+    };
+    if (state.google === 'cancel') refused('access_denied', '', 'The user denied access');
+    else if (!STUB_AUTH.accounts.includes(state.google)) refused('access_denied', 'signup_disabled', 'Signups not allowed for this instance');
+    else {
+      const code = `stub-auth-code-${crypto.randomUUID()}`;
+      state.codes.set(code, { email: state.google, challenge: get('code_challenge'), at: Date.now() });
+      back.searchParams.set('code', code);
+    }
+    if (state.stop) {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end(`<h1>Stand-in for Google</h1><a href="${back.toString().replaceAll('&', '&amp;')}">Back</a>`);
+    }
+    res.writeHead(302, { location: back.toString() });
+    return res.end();
+  }
+
+  function exchange(res, { auth_code: code, code_verifier: verifier }) {
+    const flow = state.codes.get(code);
+    if (!flow) return refuse(res, 404, 'flow_state_not_found');
+    if (Date.now() - flow.at > CODE_LIFETIME_MS) return refuse(res, 422, 'flow_state_expired');
+    if (crypto.createHash('sha256').update(String(verifier)).digest('base64url') !== flow.challenge) return refuse(res, 400, 'bad_code_verifier');
+    state.codes.delete(code);
+    return json(res, 200, { ...issue(createSession(flow.email)), provider_token: STUB_AUTH.googleToken, provider_refresh_token: `${STUB_AUTH.googleToken}-refresh` });
+  }
+
   /** Everything happens at once, but the answer leaves `ms` later. */
   const answerLate = (res, ms) => ({
     writeHead(...head) { this.head = head; },
@@ -173,6 +225,8 @@ function createAuthStub(json) {
       const session = bearer(req, res);
       return session && json(res, 200, user(session));
     }
+    if (req.method === 'GET' && path === 'authorize') return authorize(req, res, url);
+    if (req.method === 'POST' && path === 'token' && url.searchParams.get('grant_type') === 'pkce') return exchange(res, body);
     if (req.method === 'POST' && path === 'otp') {
       if (body.create_user !== false) state.flags.push('sign-up-allowed');
       if (!STUB_AUTH.accounts.includes(body.email)) return refuse(res, 422, 'otp_disabled', 'Signups not allowed for otp');
@@ -216,7 +270,13 @@ function createAuthStub(json) {
       if (get('alg')) state.alg = get('alg');
       if (get('limit')) state.pending.set(get('limit'), 'limited');
       if (get('revoke')) state.sessions.clear();
-      if (get('age')) for (const s of state.sessions.values()) s.refreshedAt = Date.now() - Number(get('age')) * 1000;
+      if (get('google')) state.google = get('google');
+      if (get('stop')) state.stop = get('stop') === '1';
+      if (get('age')) {
+        const then = Date.now() - Number(get('age')) * 1000;
+        for (const s of state.sessions.values()) s.refreshedAt = then;
+        for (const c of state.codes.values()) c.at = then;
+      }
       if (!get('session')) return {};
       // A ready-made session whose access token lives this many seconds; a negative number has expired already.
       const session = createSession(STUB_AUTH.accounts[0]);
@@ -229,7 +289,8 @@ function createAuthStub(json) {
     async receive(req, res, url) {
       const path = url.pathname.replace('/auth/v1/', '');
       state.requests.push(`${req.method} ${path}`);
-      if (req.headers.apikey !== STUB_ANON_KEY) state.flags.push('unexpected-credential');
+      // The browser itself opens /authorize, so it sends no key there.
+      if (path !== 'authorize' && req.headers.apikey !== STUB_ANON_KEY) state.flags.push('unexpected-credential');
       let raw = '';
       for await (const chunk of req) raw += chunk;
       const { mode, only, status, code, ms } = state.rule;

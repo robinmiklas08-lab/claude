@@ -116,7 +116,7 @@ Not covered by this suite: location permission flows, the full filter and map in
 
 - Notifications (Profile → Settings): the switch is disabled. It needs a notification service.
 - Edit profile: the button is disabled. Profile editing is not available.
-- Accounts and cloud sync. Sign-in by e-mail exists for Supabase mode, but it is switched off and not connected to a real project ([docs/STEP5B.md](docs/STEP5B.md)).
+- Accounts and cloud sync. Sign-in by e-mail or with Google exists for Supabase mode, but it is switched off and not connected to a real project ([docs/STEP5B.md](docs/STEP5B.md)).
 - Real wallet pass signing and installation.
 - Real QR scanning or staff verification.
 - Real maps (Mapbox, Google Maps, or similar).
@@ -169,7 +169,7 @@ tests/e2e-supabase/  Browser tests in Supabase mode against a local stand-in
 tests/e2e-live/      Live Guard and read-only tests for the Development project
 docs/STEP4C.md       Supabase mode, test suites, Live Guard and live-test instructions
 docs/STEP4D.md       Guest profile, detail pages, build mode lock and its limits
-docs/STEP5B.md       Sign-in by e-mail: switch, behaviour, Supabase settings, limits
+docs/STEP5B.md       Sign-in by e-mail and with Google: switch, behaviour, Supabase settings, limits
 instrumentation.ts   Build mode lock: refuses to run a build in the other mode
 middleware.ts        Refreshes a session when sign-in is on; Next.js also runs the build mode lock here, so keep the file
 playwright.config.ts Test configuration (base URL, Chromium path, web server)
