@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 interface PhotoProps {
@@ -8,10 +9,12 @@ interface PhotoProps {
   /** Tailwind aspect class, e.g. "aspect-[4/5]". */
   aspect?: string;
   priority?: boolean;
+  /** Overlays (badges, labels) positioned inside the photo. */
+  children?: ReactNode;
 }
 
 /** Editorial photo with a warm placeholder while loading. */
-export function Photo({ src, alt, className, aspect = 'aspect-[4/3]', priority = false }: PhotoProps) {
+export function Photo({ src, alt, className, aspect = 'aspect-[4/3]', priority = false, children }: PhotoProps) {
   return (
     <div className={cn('relative overflow-hidden bg-card', aspect, className)}>
       {src ? (
@@ -24,6 +27,7 @@ export function Photo({ src, alt, className, aspect = 'aspect-[4/3]', priority =
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
         />
       ) : null}
+      {children}
     </div>
   );
 }

@@ -133,11 +133,11 @@ export function filterDishes(
   return out.sort((a, b) => b.rating * 0.7 + (Math.min(b.reviewCount, 300) / 300) * 1.5 - (a.rating * 0.7 + (Math.min(a.reviewCount, 300) / 300) * 1.5));
 }
 
-export const SORT_OPTIONS: { value: SortKey; label: string; needsLocation?: boolean }[] = [
+export const SORT_OPTIONS: { value: SortKey; label: string; needsLocation?: boolean; needsRatings?: boolean }[] = [
   { value: 'recommended', label: 'Recommended' },
   { value: 'nearby', label: 'Nearest to me', needsLocation: true },
-  { value: 'rating', label: 'Highest rated' },
-  { value: 'reviews', label: 'Most reviewed' },
+  { value: 'rating', label: 'Highest rated', needsRatings: true },
+  { value: 'reviews', label: 'Most reviewed', needsRatings: true },
 ];
 
 /** Formats a distance for cards. Only call with a real, measured distance. */

@@ -9,6 +9,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
 import { DEFAULT_FILTERS, filterDishes, filterRestaurants, type DiscoveryFilters, type DistanceOf } from '@/lib/discovery';
 import { distanceKm as haversineKm } from '@/lib/geo';
+import { hasRatings } from '@/lib/ratings';
 import type { City, Dish, Restaurant } from '@/lib/types';
 import { useAppStore, useRatingOverlay } from '@/lib/store';
 import { FilterBar, clearFilterGroups } from './FilterBar';
@@ -44,7 +45,7 @@ export function DiscoveryBrowser({
   /** Discover passes its compact location bar here, under the mode switch. */
   locationSlot?: ReactNode;
 }) {
-  const { state } = useAppStore();
+  const { state, dataSource } = useAppStore();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [view, setView] = useState<View>('list');
   const [filters, setFilters] = useState<DiscoveryFilters>({ ...DEFAULT_FILTERS, query: initialQuery });
@@ -71,17 +72,29 @@ export function DiscoveryBrowser({
     () => (r) => (coords ? haversineKm(coords.lat, coords.lng, r.lat, r.lng) : null),
     [coords],
   );
-  // If "Nearest" or a distance cap was chosen but location is lost, ignore them without changing the saved choice.
-  const effectiveFilters: DiscoveryFilters = {
-    ...filters,
-    sort: filters.sort === 'nearby' && !locationKnown ? 'recommended' : filters.sort,
-    maxKm: locationKnown ? filters.maxKm : null,
-  };
-
   // Rated copies drive filtering and sorting, so minimum rating and "Highest rated" use live averages.
   const rate = useRatingOverlay();
   const ratedRestaurants = useMemo(() => data.restaurants.map((r) => rate.restaurant(r)), [data.restaurants, rate]);
   const ratedDishes = useMemo(() => data.dishes.map((d) => rate.dish(d)), [data.dishes, rate]);
+  // Rating filters and rating sorts only make sense once something has a real rating.
+  const ratingsAvailable = useMemo(
+    () => (mode === 'dishes' ? ratedDishes.some(hasRatings) : ratedRestaurants.some(hasRatings)),
+    [mode, ratedDishes, ratedRestaurants],
+  );
+  // If "Nearest" or a distance cap was chosen but location is lost, ignore them without changing the saved choice.
+  // Same for rating choices when no ratings exist (for example after switching between Restaurants and Dishes).
+  const sortUnavailable = (filters.sort === 'nearby' && !locationKnown) || ((filters.sort === 'rating' || filters.sort === 'reviews') && !ratingsAvailable);
+  // Drop rating choices that can no longer apply, so no hidden filter, chip or disabled sort stays selected.
+  useEffect(() => {
+    if (ratingsAvailable) return;
+    setFilters((f) => (f.minRating || f.sort === 'rating' || f.sort === 'reviews' ? { ...f, minRating: 0, sort: f.sort === 'rating' || f.sort === 'reviews' ? 'recommended' : f.sort } : f));
+  }, [ratingsAvailable]);
+  const effectiveFilters: DiscoveryFilters = {
+    ...filters,
+    sort: sortUnavailable ? 'recommended' : filters.sort,
+    maxKm: locationKnown ? filters.maxKm : null,
+    minRating: ratingsAvailable ? filters.minRating : 0,
+  };
 
   const cityRestaurants = useMemo(() => ratedRestaurants.filter((r) => r.citySlug === city.slug), [ratedRestaurants, city.slug]);
   const cuisines = useMemo(() => Array.from(new Set(cityRestaurants.map((r) => r.cuisine))).sort(), [cityRestaurants]);
@@ -198,6 +211,10 @@ export function DiscoveryBrowser({
         </p>
       )}
 
+      {dataSource === 'supabase' && data.restaurants.some((r) => r.isDemo) && (
+        <p className="-mt-2 text-xs text-muted">Demo data: fictional restaurants</p>
+      )}
+
       <FilterBar
         filters={filters}
         onChange={setFilters}
@@ -206,6 +223,7 @@ export function DiscoveryBrowser({
         resultCount={count}
         locationKnown={locationKnown}
         sharingOn={state.settings.locationSharing}
+        ratingsAvailable={ratingsAvailable}
       />
 
       {mode === 'restaurants' && view === 'map' && (

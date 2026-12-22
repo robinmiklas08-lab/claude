@@ -3,9 +3,12 @@
 import Link from 'next/link';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
+import { DemoBadge } from '@/components/ui/DemoBadge';
+import { NoRatings } from '@/components/ui/NoRatings';
 import { Stars } from '@/components/ui/Stars';
 import { formatCount, isOpenNow, priceLabel } from '@/lib/format';
 import { formatDistance } from '@/lib/discovery';
+import { hasRatings } from '@/lib/ratings';
 import { useAppStore, useRatingOverlay } from '@/lib/store';
 import type { Restaurant } from '@/lib/types';
 import { cn } from '@/lib/cn';
@@ -51,7 +54,9 @@ export function RestaurantCard({
           alt={`${restaurant.name} interior`}
           aspect={responsive ? 'md:aspect-[4/3]' : compact ? 'aspect-[16/10]' : 'aspect-[4/3]'}
           className={responsive ? 'h-full w-full md:h-auto' : undefined}
-        />
+        >
+          {restaurant.isDemo && <DemoBadge />}
+        </Photo>
       </Link>
       <button
         type="button"
@@ -86,9 +91,15 @@ export function RestaurantCard({
           {!compact && <p className={cn('mt-1 line-clamp-2 text-sm text-muted', responsive && 'hidden md:block')}>{restaurant.tagline}</p>}
         </div>
         <div className={cn('mt-auto flex items-center justify-between border-t border-ink/10 pt-3', responsive && 'flex-wrap gap-x-3 gap-y-1')}>
-          <Stars value={shown.rating} />
+          {hasRatings(shown) ? <Stars value={shown.rating} /> : <NoRatings />}
           <span className="text-xs text-muted">
-            {formatCount(shown.reviewCount)} reviews · <span className="text-ink">{priceLabel(restaurant.priceLevel)}</span>
+            {hasRatings(shown) ? (
+              <>
+                {formatCount(shown.reviewCount)} reviews · <span className="text-ink">{priceLabel(restaurant.priceLevel)}</span>
+              </>
+            ) : (
+              <span className="text-ink">{priceLabel(restaurant.priceLevel)}</span>
+            )}
           </span>
         </div>
       </div>

@@ -29,3 +29,8 @@ export function rateDish(d: Dish, reviews: Review[]): Dish {
   const { rating, count } = blendAverage(d.rating, d.reviewCount, mine);
   return { ...d, rating, reviewCount: count };
 }
+
+/** True once at least one real review exists. Zero-review items show "No ratings yet", never 0.0. */
+export function hasRatings(item: { reviewCount: number }): boolean {
+  return item.reviewCount > 0;
+}

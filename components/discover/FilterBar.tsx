@@ -36,6 +36,7 @@ export function FilterBar({
   resultCount,
   locationKnown,
   sharingOn,
+  ratingsAvailable,
 }: {
   filters: DiscoveryFilters;
   onChange: (next: DiscoveryFilters) => void;
@@ -45,6 +46,8 @@ export function FilterBar({
   /** True only when the user's real location is known. Gates Nearest and distance filters. */
   locationKnown: boolean;
   sharingOn: boolean;
+  /** False while nothing in this mode has a real rating: rating filters and rating sorts are disabled. */
+  ratingsAvailable: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const activeCount = activeFilterCount(filters, mode);
@@ -117,8 +120,8 @@ export function FilterBar({
             className="h-10 w-auto max-w-[11rem] rounded-full border border-ink/15 bg-canvas px-4 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/40"
           >
             {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value} disabled={o.needsLocation && !locationKnown}>
-                {o.needsLocation && !locationKnown ? `${o.label} (location needed)` : o.label}
+              <option key={o.value} value={o.value} disabled={(o.needsLocation && !locationKnown) || (o.needsRatings && !ratingsAvailable)}>
+                {o.needsLocation && !locationKnown ? `${o.label} (location needed)` : o.needsRatings && !ratingsAvailable ? `${o.label} (no ratings yet)` : o.label}
               </option>
             ))}
           </select>
@@ -141,9 +144,9 @@ export function FilterBar({
             </Group>
           )}
 
-          <Group label={mode === 'dishes' ? 'Dish rating' : 'Restaurant rating'}>
+          <Group label={mode === 'dishes' ? 'Dish rating' : 'Restaurant rating'} hint={ratingsAvailable ? undefined : 'Available once guests have rated'}>
             {([0, 4, 4.5] as MinRating[]).map((r) => (
-              <Pill key={r} on={filters.minRating === r} onClick={() => onChange({ ...filters, minRating: r })} label={r === 0 ? 'Any' : `${r.toFixed(1)}+`} />
+              <Pill key={r} on={filters.minRating === r} disabled={r !== 0 && !ratingsAvailable} onClick={() => onChange({ ...filters, minRating: r })} label={r === 0 ? 'Any' : `${r.toFixed(1)}+`} />
             ))}
           </Group>
 

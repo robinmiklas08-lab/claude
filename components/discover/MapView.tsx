@@ -5,6 +5,7 @@ import type { AreaBounds } from '@/lib/discovery';
 import type { City, Restaurant } from '@/lib/types';
 import { projectRaw, unproject } from '@/lib/geo';
 import { formatRating } from '@/lib/format';
+import { hasRatings } from '@/lib/ratings';
 import { cn } from '@/lib/cn';
 import { Icon } from '@/components/ui/Icon';
 
@@ -230,7 +231,7 @@ export function MapView({
                 onSelect(r.id);
               }}
               onKeyDown={(e) => onPinKeyDown(e, r.id, x, y)}
-              aria-label={`${r.name}, rated ${formatRating(r.rating)}${inList ? '' : ', outside the current list'}`}
+              aria-label={`${r.name}, ${hasRatings(r) ? `rated ${formatRating(r.rating)}` : 'no ratings yet'}${inList ? '' : ', outside the current list'}`}
               aria-pressed={selected}
               style={{ left: `${x}%`, top: `calc(${y}% + ${rank * FAN_STEP_PX}px)` }}
               className={cn(
@@ -246,7 +247,7 @@ export function MapView({
                   !inList && !selected && 'opacity-50',
                 )}
               >
-                {formatRating(r.rating)}
+                {hasRatings(r) ? formatRating(r.rating) : '–'}
               </span>
             </button>
           );
