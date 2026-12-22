@@ -1,10 +1,11 @@
 # Step 4C: Discover and Search on Supabase
 
 What was built, how the two data modes differ, how the live test is protected and how to run it, and what is still open.
+The guest profile, the detail pages and the build mode lock came later: see [STEP4D.md](STEP4D.md).
 No project ref, key or URL belongs in this file or anywhere else in the repository.
 
 **Status.** Discover (`/`) and Search (`/search`) are ready for Supabase mode and tested against a local stand-in.
-**No test has been run against a real Supabase project yet.** The deployed app stays on demo data.
+**No test has been run against a real Supabase project yet.** Without configuration the app runs on demo data.
 
 1. [Architecture](#1-architecture)
 2. [Demo mode and Supabase mode](#2-demo-mode-and-supabase-mode)
@@ -31,8 +32,8 @@ page (server) ─ lib/browser-data.ts ─ lib/repository.ts ─┬─ demo      
 | Read only | The Supabase repository only reads. `createReview` rejects. Only the public anon key is used. |
 | Named columns | Never `select('*')`. The demo seed columns (`rating_seed`, `review_count_seed`, `follower_count_seed`) are never requested. |
 | Fail loudly | A failed query or an unexpected row throws. Supabase mode never falls back to demo data. |
-| Honest ratings | On Discover and Search a rating shows only when `review_count > 0`. Otherwise they say "No ratings yet", and rating filters and sorts are disabled. Restaurant and dish pages do not do this yet ([section 7](#7-known-problems-and-remaining-risks)). |
-| Honest labels | Cards of rows with `is_demo = true` carry a "Demo" badge, and the Discover and Search lists say "Demo data: fictional restaurants". |
+| Honest ratings | A rating shows only when `review_count > 0`; otherwise cards and detail pages say "No ratings yet". Without any rated item, rating filters and sorts are disabled. |
+| Honest labels | Rows with `is_demo = true` carry a "Demo" badge on their card and on their own page, and the Discover and Search lists say "Demo data: fictional restaurants". |
 
 **Cache.** Each Supabase read is cached by Next.js for 60 seconds and shared by all visitors and pages. If a refresh fails,
 the last good data stays in use.
@@ -57,7 +58,8 @@ state, not an error.
 | Network | no Supabase traffic | server to Supabase only |
 | Ratings | example ratings from the seed data | real reviews only; none exist yet |
 | Photos | Unsplash | none yet (placeholder) |
-| Demo badge | not shown | shown on cards of `is_demo` rows |
+| Demo badge | not shown | shown on the cards and pages of `is_demo` rows |
+| Profile | the demo user | a guest |
 | Opening hours | visitor's clock | restaurant's own timezone |
 | Users, reviews, posts, rewards | seed data | empty; no backend yet |
 | Browser storage key | `resto:state:v1` | `resto:state:supabase:v1` |
@@ -66,35 +68,38 @@ state, not an error.
 
 The two modes never read or change each other's browser storage.
 
-If Supabase is requested but not allowed, the app stays on demo data and logs one message. If it is allowed but the URL or
-key is missing, it fails instead of guessing.
+If Supabase is requested but not allowed, a demo build stays on demo data and logs one message; a Supabase build refuses to
+start. If it is allowed but the URL or key is missing, it fails instead of guessing.
 
-> **Always rebuild after changing the mode.** `/`, `/feed` and `/rewards` are static in a demo build. Starting that build with Supabase
-> settings gives a mixed site: Discover still shows demo restaurants while Search shows Supabase. This was reproduced.
+> **Always rebuild after changing the mode.** A build made for one mode refuses to run in the other: the server ends with exit
+> code 1. The `RESTO_*` settings must select the same mode at build and at run time, and a separate CDN's cache must be cleared.
+> How this works and where it stops: [STEP4D.md](STEP4D.md#3-4d-3-build-mode-lock).
 
 ### Page by page in Supabase mode
 
 | Page | State |
 |---|---|
-| `/`, `/search` | Ready (this step) |
-| `/restaurant/[slug]`, `/dish/[slug or id]` | Open and show catalogue data, but are not adapted yet: they show "0.0" for unrated items and have no Demo label of their own (Step 4D/4E) |
-| `/feed`, `/rewards` | Open, but have no posts, loyalty cards or rewards. The wallet preview on `/rewards` names the first restaurant in the catalogue, although there is no card (Step 4D/4E) |
-| `/profile` | **Broken: HTTP 500.** The page expects the demo user, who does not exist here (Step 4D/4E) |
+| `/`, `/search` | Ready |
+| `/restaurant/[slug]`, `/dish/[slug or id]` | Ready for catalogue data, with "No ratings yet", Demo and Unavailable labels. Reviews and posts have no backend; restaurants show "0 followers" |
+| `/feed`, `/rewards` | Open, but have no posts, loyalty cards or rewards. The wallet preview on `/rewards` names the first restaurant in the catalogue, although there is no card. **`/rewards` answers HTTP 500 when no restaurant is published** ([section 7](#7-known-problems-and-remaining-risks)) |
+| `/profile` | Works as a guest profile: activity from this browser only, no account |
 
 ## 3. Test suites
 
 | Suite | Command | Talks to | Tests |
 |---|---|---|---|
 | Types | `npm run lint` | nothing | – |
-| Unit | `npm run test:unit` | loopback only | 193 (84 for the guard) |
-| Demo | `npm run test:e2e:build` | the app on demo data; the browser also loads Unsplash and Google Fonts | 73, and 1 skipped |
-| Stub | `npm run test:e2e:stub` | a local stand-in for Supabase with a fake key; the browser also loads Google Fonts | 165, and 1 skipped |
+| Unit | `npm run test:unit` | loopback only | 208 (84 for the guard) |
+| Demo | `npm run test:e2e:build` | the app on demo data; the browser also loads Unsplash and Google Fonts | 87, and 1 skipped |
+| Stub | `npm run test:e2e:stub` | a local stand-in for Supabase with a fake key; the browser also loads Google Fonts | 217, and 1 skipped |
 | **Live** | see [section 5](#5-running-the-live-test-on-development) | **RESTO Development, read-only** | 64 |
 
 - Browser suites run at 390 px and 1440 px. The skipped tests are deliberate: each applies to one size only.
 - The Demo and Stub suites need internet access for images and fonts. Offline, 8 `/feed` hydration tests (Demo) and the
   2 "no console errors" tests (Stub) fail on "Failed to load resource". That is the network, not the app.
-- The Stub suite takes about 7 minutes, because one test waits for the 60 s cache to expire.
+- The Stub suite takes about 8 minutes. One test waits for the 60 s cache to expire.
+- A suite needs a build made for its own mode. If `.env.local` selects Supabase, `npm run test:e2e:build` makes a Supabase build
+  and the Demo suite's server refuses to start. Use `RESTO_DATA_SOURCE=demo npm run test:e2e:build`.
 - Ports: 3100 demo, 3101 stub app, 3291 stub, 3102 live app. Build folders: `.next`, `.next-stub`, `.next-live`.
 - The live suite has no npm script and is part of no other suite, so it cannot be started by accident.
 
@@ -229,6 +234,8 @@ Never loosen a guard rule or a test to make a run pass.
 
 1. **The app** ignores `RESTO_DATA_SOURCE=supabase` outside development unless `RESTO_SUPABASE_PRODUCTION_ENABLED` is exactly
    `true`. Leave it unset until launch (Step 17). This switch allows Supabase mode; it does not check which project is used.
+   The [build mode lock](STEP4D.md#3-4d-3-build-mode-lock) adds that a demo build cannot be turned into a Supabase site by
+   changing variables, or the other way round. It compares modes only and does not check the project either.
 2. **The live suite** accepts one project, by pinned hash. Swapping variables, emptying the forbidden list or leaving
    Production off it is refused. Only a code change could make Production the target.
 3. **A trace of Production in any variable** (URL, key or `DATABASE_URL`, in any letter case) is refused, even when all else is right.
@@ -245,16 +252,19 @@ the Playwright config.
 
 | Problem | Effect | When |
 |---|---|---|
-| `/profile` returns HTTP 500 in Supabase mode | The Profile page does not open. Demo mode is not affected. | 4D/4E |
-| Changing the mode without a rebuild mixes demo and Supabase data | Visitors could see demo restaurants without a label | Always rebuild; decide on a technical check before launch |
-| Restaurant and dish pages show "0.0" and "0 reviews" for unrated items, and restaurant pages "0 followers" | Looks like a bad rating instead of no rating | 4D/4E |
-| Restaurant and dish pages have no Demo label for the item itself (only cards on them do) | Fictional data is less clearly marked than on Discover and Search. Fix before anyone outside the team sees it | 4D/4E |
-| Feed and rewards pages are not adapted | Empty sections; a wallet preview without a card | 4D/4E |
+| `/rewards` answers HTTP 500 in Supabase mode when there are cities but no published restaurant | The Rewards page does not open. Demo mode is not affected | Not scheduled yet |
+| Feed and rewards pages are not adapted | Empty sections; a wallet preview without a card | Later step |
+| Restaurant pages show "0 followers" | Followers are not counted yet, so this is not a real number | Later step |
+| React error #418 (a hydration mismatch) appears now and then on dish pages | Cause unknown | To be investigated separately |
+
+Solved in Step 4D: the `/profile` error, "0.0" for unrated items, missing Demo labels on detail pages, and mixed demo and
+Supabase data after a mode change. A separate CDN can still serve old pages until its cache is cleared ([STEP4D.md](STEP4D.md)).
 
 **Not verified yet**
 
 - Real Development data, grants and RLS have not been exercised by the app.
 - The 60 s cache was tested with `next start` on one machine. A hosted platform may behave differently.
+- The build mode lock was not tested on a hosting platform or behind a CDN ([its limits](STEP4D.md#4-limits-of-the-lock)).
 - The city centre of Pärnu is approximate. Maa-amet verification is required before Step 15.
 
 **Accepted for now**

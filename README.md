@@ -4,7 +4,7 @@ Premium restaurant and food discovery, built as an interactive **client-side dem
 Discover restaurants, compare ratings, explore menus and find the dishes worth ordering.
 
 **Not a delivery app: there is no checkout and there are no real accounts.** The app runs on demo data; a read-only Supabase
-catalogue exists for development ([docs/STEP4C.md](docs/STEP4C.md)).
+catalogue exists for development ([docs/STEP4C.md](docs/STEP4C.md), [docs/STEP4D.md](docs/STEP4D.md)).
 
 > Discover. Taste. Reward.
 
@@ -17,7 +17,7 @@ catalogue exists for development ([docs/STEP4C.md](docs/STEP4C.md)).
 
 ## Getting started
 
-Requirements: Node.js 18.18+ (developed and tested on Node 22).
+Requirements: Node.js 22 or newer (`@supabase/supabase-js` requires it).
 
 ```bash
 npm install
@@ -41,7 +41,9 @@ The app runs on built-in demo data with no configuration. Nothing below is requi
 
 **Demo data source.** With `demo`, pages read the seed data in `lib/data/seed.ts` through `lib/repository.ts`. Favourites, saves and similar state stay in the browser (`localStorage`). No network calls to Supabase are made.
 
-**Supabase data source (development only).** Discover and Search can read the catalogue from Supabase. Set `RESTO_DATA_SOURCE=supabase`, `RESTO_ENVIRONMENT=development` and the two `NEXT_PUBLIC_SUPABASE_*` values in `.env.local`, then rebuild: a demo build started with Supabase settings shows a mix of both. Outside development the switch is ignored (demo data stays in use) unless `RESTO_SUPABASE_PRODUCTION_ENABLED=true` is also set, which is meant to happen only at production launch. Other pages are not adapted yet, and `/profile` fails in this mode. Details: [docs/STEP4C.md](docs/STEP4C.md).
+**Supabase data source (development only).** Discover, Search and the restaurant and dish pages can read the catalogue from Supabase. Set `RESTO_DATA_SOURCE=supabase`, `RESTO_ENVIRONMENT=development` and the two `NEXT_PUBLIC_SUPABASE_*` values in `.env.local`, then rebuild. Outside development the switch is ignored (demo data stays in use) unless `RESTO_SUPABASE_PRODUCTION_ENABLED=true` is also set, which is meant to happen only at production launch. In this mode the visitor is a guest, activity stays in the browser, and Feed and Rewards have no data yet. What works and what does not: [docs/STEP4C.md](docs/STEP4C.md#page-by-page-in-supabase-mode).
+
+**One build, one mode.** A demo build refuses to start with Supabase settings, and a Supabase build refuses to start in demo mode (exit code 1). Build and start with the same `RESTO_*` settings, and rebuild after changing them. The lock does not check which Supabase project is used. Its limits, including the port, health checks and CDN caches: [docs/STEP4D.md](docs/STEP4D.md#4-limits-of-the-lock).
 
 ## Commands
 
@@ -49,7 +51,7 @@ The app runs on built-in demo data with no configuration. Nothing below is requi
 |---|---|
 | `npm run dev` | Development server with hot reload |
 | `npm run build` | Production build (type-checks and compiles all routes) |
-| `npm run start` | Serves the production build on http://localhost:3000 (run `build` first) |
+| `npm run start` | Serves the production build on http://localhost:3000 (run `build` first, with the same `RESTO_*` settings) |
 | `npm run lint` | TypeScript type-check only (`tsc --noEmit`). There is no ESLint config. |
 | `npm run test:e2e` | Browser tests against an existing production build (see below) |
 | `npm run test:e2e:build` | Runs `npm run build`, then the browser tests |
@@ -70,21 +72,24 @@ npm run test:e2e                           # test only; needs an up-to-date .nex
 ```
 
 - The Playwright config starts `next start -p 3100` automatically. If a server is already listening on port 3100 it is reused (outside CI), so stop a stale server first or it will test an old build.
+- The suite needs a demo build. If `.env.local` selects Supabase, run `RESTO_DATA_SOURCE=demo npm run test:e2e:build`; otherwise the server refuses to start.
 - Base URL: set `RESTO_E2E_BASE_URL` to test a server you started yourself (the automatic server is then not started).
 - Browser: by default Playwright uses its own browser, installed with `npx playwright install chromium`. To use an existing Chromium binary, set `CHROMIUM_PATH=/path/to/chromium`. The suite then adds `--no-sandbox`.
 
-What the suite covers (74 tests over 2 projects, 1 of them skipped):
+What the suite covers (88 tests over 2 projects, 1 of them skipped):
 
 - **Routes**: every page returns 200, renders an `h1`, throws no page errors, and does not overflow horizontally; unknown restaurant returns 404.
-- **Discover**: search narrows the list, cuisine chips, filter panel `aria-expanded`, prototype map label and pin selection, compact-cards effect (desktop).
+- **Discover**: search narrows the list, cuisine chips, filter panel `aria-expanded`, prototype map label, pin selection by click and arrow keys, pin size, compact-cards effect (desktop).
 - **Search**: `?q=` pre-fills and filters, `?type=dishes` opens the dishes tab.
-- **Restaurant details**: follow toggle, save appears in Profile → Saved, share button present.
-- **Dish details**: heading and layout.
+- **Restaurant details**: follow toggle, save appears in Profile → Saved, share button and copied link.
+- **Dish details**: heading and layout. Restaurant and dish pages show no Demo, Unavailable or "No ratings yet" label on demo data.
 - **Feed**: heading and layout; hydration in four visitor timezones and dates. These need internet access (images and fonts).
 - **Profile**: Edit profile disabled with a note, Notifications disabled with a note, Compact cards toggles and persists after reload, Settings tab fits.
 - **Rewards**: wallet buttons marked as prototype, wallet preview message, demo QR sheet says it is not scannable.
+- **Browser storage**: demo mode never touches Supabase-mode data; "Reset demo data" undoes demo changes only.
+- **Build mode lock**: a demo build refuses Supabase mode.
 
-Not covered yet: location permission flows (granted, denied, out of area), the full filter and map interaction matrix, review submission, and the reset-demo flow. These were checked by hand and in earlier scratch scripts, not in the repository suite.
+Not covered by this suite: location permission flows, the full filter and map interaction matrix, and review submission. The stub suite covers a granted location (near, far and out of area) and posting a review, in Supabase mode. A denied location was only checked by hand.
 
 ## Feature status
 
@@ -123,8 +128,7 @@ Not covered yet: location permission flows (granted, denied, out of area), the f
 - In demo mode all data is demo data. Venues and dishes are fictional. Photos are hotlinked from Unsplash, and photo-to-dish pairing is editorial, not checked against each dish.
 - Data lives in one browser's `localStorage`. Clearing site data resets the demo; "Reset demo data" in Profile does the same.
 - In demo mode, open/closed status uses the viewer's local clock.
-- Map pins are approximate and the map is not geographic. Touch targets on pins are smaller than the recommended 44 × 44 px.
-- Pins cannot be moved between with arrow keys yet.
+- Map pins are approximate and the map is not geographic.
 - Location is used only on Discover (for the initial request) and Search (silently, if already granted). Changing the browser setting does not update the app until the next load or "Check again".
 - Feed comments are not persisted.
 
@@ -146,7 +150,7 @@ components/
 lib/
   types.ts           Domain types (Restaurant, Dish, Post, Review, User …)
   data/seed.ts       Demo data: 4 cities, 10 restaurants, 33 dishes, posts and users
-  config.ts          Chooses the data source (demo or Supabase)
+  config.ts          Chooses the data source (demo or Supabase) and compares it with the build
   repository.ts      Async data-access layer. The only place pages read data from.
   data/              Demo and Supabase repositories, column lists and row mappers
   supabase/          Supabase clients. Only public.ts (anon, read-only) is in use.
@@ -163,6 +167,9 @@ tests/unit/          Unit tests
 tests/e2e-supabase/  Browser tests in Supabase mode against a local stand-in
 tests/e2e-live/      Live Guard and read-only tests for the Development project
 docs/STEP4C.md       Supabase mode, test suites, Live Guard and live-test instructions
+docs/STEP4D.md       Guest profile, detail pages, build mode lock and its limits
+instrumentation.ts   Build mode lock: refuses to run a build in the other mode
+middleware.ts        Pass-through; Next.js also runs the build mode lock here, so keep the file
 playwright.config.ts Test configuration (base URL, Chromium path, web server)
 ```
 
@@ -178,4 +185,4 @@ Data flow: pages call `lib/repository.ts` on the server. Client components read 
 - Wallet: `lib/wallet.ts` defines `createPass`. Signing would live in a server route, where the keys stay. The Rewards screen would not change.
 - Maps: `components/discover/MapView.tsx` is the only map component. A real map provider would replace it.
 
-No authentication, payment or database write features are active. `middleware.ts` is a pass-through.
+No authentication, payment or database write features are active.
