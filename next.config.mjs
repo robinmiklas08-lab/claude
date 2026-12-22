@@ -23,9 +23,21 @@ function isolatedTsconfig(distDir) {
   return file;
 }
 
+/**
+ * The data source this build is made for. It is compiled into the build, and instrumentation.ts refuses to start the
+ * server when the runtime settings ask for the other one. This is the rule of resolveDataSource() in lib/config.ts,
+ * repeated because this file cannot import TypeScript; tests/unit/build-mode.spec.ts checks that both always agree.
+ */
+function buildDataSource(env) {
+  const normalized = (name) => env[name]?.trim().toLowerCase();
+  const allowed = normalized('RESTO_ENVIRONMENT') === 'development' || env.RESTO_SUPABASE_PRODUCTION_ENABLED === 'true';
+  return normalized('RESTO_DATA_SOURCE') === 'supabase' && allowed ? 'supabase' : 'demo';
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  env: { RESTO_BUILD_DATA_SOURCE: buildDataSource(process.env) },
   images: {
     remotePatterns: [{ protocol: 'https', hostname: 'images.unsplash.com' }],
   },

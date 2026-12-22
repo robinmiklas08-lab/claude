@@ -56,6 +56,18 @@ export function getDataSource(): DataSource {
   return source;
 }
 
+/**
+ * Build mode lock (see instrumentation.ts). Static pages and NEXT_PUBLIC_* values are fixed at build time, so a build
+ * made for one data source must never run as the other. `builtFor` is the marker next.config.mjs compiled into the
+ * build. Returns why the server must not run, or null when both sides agree; a missing or unknown marker never agrees.
+ */
+export function buildModeProblem(builtFor: string | undefined, env: Env): string | null {
+  const { source } = resolveDataSource(env);
+  if (builtFor === source) return null;
+  const built = builtFor === 'demo' || builtFor === 'supabase' ? `made for "${builtFor}" data` : 'missing a valid data source marker';
+  return `[resto] Refusing to run: this build is ${built}, but the runtime settings select "${source}". Rebuild with the same RESTO_* settings you start with (in development, restart the server).`;
+}
+
 export type Environment = 'development' | 'production';
 
 /** Anything other than an explicit `development` is treated as production. */

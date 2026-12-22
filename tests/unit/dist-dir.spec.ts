@@ -30,7 +30,7 @@ test.describe('environment-selected distDir', () => {
   test('default build config is unchanged: no distDir and no typescript override', async () => {
     for (const value of [undefined, '', '   ', '.next']) {
       const config = await loadConfig(value);
-      expect(Object.keys(config).sort()).toEqual(['images', 'reactStrictMode']);
+      expect(Object.keys(config).sort()).toEqual(['env', 'images', 'reactStrictMode']); // env: the build mode marker (build-mode.spec.ts)
       expect(config.distDir).toBeUndefined();
       expect(config.typescript).toBeUndefined();
     }
