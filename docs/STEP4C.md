@@ -266,7 +266,7 @@ The project owner ran the suite on their own computer against the real **RESTO D
 - **Read-only.** The tests only read the catalogue. The server lets nothing but GET and HEAD reach `cities`, `restaurants` and
   `dishes`, and a test fails if its page tries to write.
 - **Production was not touched.** The suite accepts the Development project only ([section 6](#6-how-production-is-protected)).
-- **Not proven by these runs:** that the database itself refuses writes (no test tries one there), four missing closed-day opening-hours rows, and
+- **Not proven by these runs:** that the database itself refuses writes (no test tries one there), that the four closed-day opening-hours rows exist, and
   `/feed`, `/rewards` and `/profile`, which the live suite does not open.
 
 ## 6. How Production is protected
