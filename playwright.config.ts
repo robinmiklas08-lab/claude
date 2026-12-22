@@ -25,6 +25,8 @@ export default defineConfig({
         url: baseURL,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
+        // Demo suite: whatever the shell has, this server runs on demo data. Supabase mode is tested by its own suite.
+        env: { RESTO_DATA_SOURCE: 'demo' },
       },
   projects: [
     { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },

@@ -10,7 +10,9 @@
     "test:unit": "playwright test -c playwright.unit.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:build": "npm run build && playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "build:stub": "node tests/e2e-supabase/launcher-cli.mjs build",
+    "test:e2e:stub": "npm run build:stub && playwright test -c playwright.supabase.config.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
