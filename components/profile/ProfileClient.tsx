@@ -30,7 +30,8 @@ export function ProfileClient({
   cities,
   initialTab,
 }: {
-  me: User;
+  /** The signed-in user, or null for a guest (Supabase mode, where accounts do not exist yet). */
+  me: User | null;
   seedReviews: Review[];
   posts: Post[];
   restaurants: Restaurant[];
@@ -56,18 +57,18 @@ export function ProfileClient({
   const savedRestaurants = restaurants.filter((r) => state.savedRestaurants.includes(r.id));
   const savedDishes = dishes.filter((d) => state.savedDishes.includes(d.id));
 
-  const reviewCount = me.reviewCount + state.userReviews.length;
+  const reviewCount = (me?.reviewCount ?? 0) + state.userReviews.length;
 
   return (
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-6 md:flex-row md:items-center md:gap-10">
-        <Avatar name={me.name} hue={me.hue} size={96} className="shadow-soft" />
+        <Avatar name={me?.name ?? 'Guest'} hue={me?.hue ?? 30} size={96} className="shadow-soft" />
         <div className="flex flex-1 flex-col gap-3">
           <div>
-            <h1 className="font-serif text-3xl md:text-4xl">{me.name}</h1>
-            <p className="text-sm text-muted">@{me.handle} · {me.city}</p>
+            <h1 className="font-serif text-3xl md:text-4xl">{me?.name ?? 'Guest'}</h1>
+            {me && <p className="text-sm text-muted">@{me.handle} · {me.city}</p>}
           </div>
-          <p className="max-w-lg text-[15px] text-ink/85">{me.bio}</p>
+          <p className="max-w-lg text-[15px] text-ink/85">{me?.bio ?? 'Your activity is stored in this browser only.'}</p>
         </div>
         <div className="flex flex-col gap-1 self-start md:self-center">
           <Button variant="outline" disabled aria-describedby="edit-profile-note">
@@ -79,8 +80,8 @@ export function ProfileClient({
 
       <section className="grid grid-cols-4 divide-x divide-ink/10 rounded-3xl bg-card py-5" aria-label="Profile statistics">
         <Stat label="Reviews" value={reviewCount} />
-        <Stat label="Photos" value={me.photoCount} />
-        <Stat label="Followers" value={me.followerCount} />
+        <Stat label="Photos" value={me?.photoCount ?? 0} />
+        <Stat label="Followers" value={me?.followerCount ?? 0} />
         <Stat label="Following" value={followingCount} />
       </section>
 
@@ -103,7 +104,7 @@ export function ProfileClient({
           {myReviews.length === 0 && <EmptyState title="No reviews yet" body="Rate a dish or restaurant to start your food diary." />}
           {myReviews.map((r) => {
             const name = r.target.type === 'restaurant' ? restaurantsById.get(r.target.id)?.name : dishesById.get(r.target.id)?.name;
-            return <ReviewCard key={r.id} review={r} author={me} targetName={name} />;
+            return <ReviewCard key={r.id} review={r} author={me ?? undefined} targetName={name} />;
           })}
         </div>
       )}
@@ -215,7 +216,8 @@ function FollowUserButton({ userId }: { userId: string }) {
 }
 
 function SettingsPanel({ cities }: { cities: City[] }) {
-  const { state, setCity, setSetting, toast, storageKey } = useAppStore();
+  const { state, setCity, setSetting, toast, storageKey, dataSource } = useAppStore();
+  const isDemo = dataSource === 'demo';
   const rows: { key: 'notifications' | 'locationSharing' | 'compactCards'; label: string; hint: string; unavailable?: string }[] = [
     {
       key: 'notifications',
@@ -274,7 +276,9 @@ function SettingsPanel({ cities }: { cities: City[] }) {
       <section className="flex flex-col gap-4 rounded-3xl bg-card p-5 md:p-6">
         <h2 className="font-serif text-xl">Account</h2>
         <p className="text-sm text-muted">
-          Demo mode. Your activity is stored in this browser only. Sign-in and cloud sync arrive with Supabase Auth.
+          {isDemo
+            ? 'Demo mode. Your activity is stored in this browser only. Sign-in and cloud sync arrive with Supabase Auth.'
+            : 'Your activity is stored in this browser only. Sign-in and cloud sync aren’t available yet.'}
         </p>
         <div className="mt-auto flex flex-wrap gap-2 pt-4">
           <Button
@@ -284,7 +288,7 @@ function SettingsPanel({ cities }: { cities: City[] }) {
               window.location.reload();
             }}
           >
-            Reset demo data
+            {isDemo ? 'Reset demo data' : 'Reset local data'}
           </Button>
           <Button variant="ghost" disabled>
             <Icon name="lock" size={16} /> Sign out

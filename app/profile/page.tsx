@@ -17,7 +17,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     repo.listDishes(),
     repo.listCities(),
   ]);
-  const me = users.find((u) => u.id === CURRENT_USER_ID)!;
+  // No accounts exist in Supabase mode yet: the visitor sees a guest profile.
+  const me = users.find((u) => u.id === CURRENT_USER_ID) ?? null;
 
   return (
     <ProfileClient
