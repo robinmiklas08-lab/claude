@@ -26,7 +26,11 @@ export function formatDate(iso: string): string {
 
 export function timeAgo(iso: string, now: Date = new Date()): string {
   const diff = now.getTime() - new Date(`${iso}T12:00:00`).getTime();
-  const days = Math.max(0, Math.round(diff / 86_400_000));
+  return ageLabel(Math.max(0, Math.round(diff / 86_400_000)));
+}
+
+/** Short label for an age in whole days. */
+export function ageLabel(days: number): string {
   if (days === 0) return 'Today';
   if (days === 1) return '1d';
   if (days < 7) return `${days}d`;

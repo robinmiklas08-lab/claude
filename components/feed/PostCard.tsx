@@ -6,7 +6,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
 import { cn } from '@/lib/cn';
-import { formatCount, timeAgo } from '@/lib/format';
+import { formatCount } from '@/lib/format';
 import { useAppStore } from '@/lib/store';
 import type { Dish, Post, Restaurant } from '@/lib/types';
 
@@ -20,11 +20,14 @@ export interface FeedAuthor {
 
 export function PostCard({
   post,
+  age,
   author,
   restaurant,
   dishes,
 }: {
   post: Post;
+  /** How long ago it was posted, e.g. "3d". Computed by the feed from one shared clock. */
+  age: string;
   author: FeedAuthor;
   restaurant?: Restaurant;
   dishes: Dish[];
@@ -62,7 +65,7 @@ export function PostCard({
             {author.isRestaurant ? restaurant?.cuisine : `@${author.handle}`}
             {restaurant && !author.isRestaurant ? ` · ${restaurant.name}` : ''}
             {' · '}
-            {timeAgo(post.createdAt)}
+            {age}
           </p>
         </div>
         {restaurant && (

@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PostCard, type FeedAuthor } from './PostCard';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useAppStore } from '@/lib/store';
 import { CURRENT_USER_ID } from '@/lib/data/seed';
+import { newestFirst, postAgeLabel, rankForYou, wallClock } from '@/lib/feed';
 import type { Dish, Post, Restaurant, User } from '@/lib/types';
 
 export function FeedClient({
@@ -14,14 +15,20 @@ export function FeedClient({
   restaurants,
   users,
   dishes,
+  renderedAt,
 }: {
   posts: Post[];
   restaurants: Restaurant[];
   users: User[];
   dishes: Dish[];
+  /** Server wall-clock time (see wallClock). The first render uses it so that it matches the server HTML. */
+  renderedAt: number;
 }) {
   const { state } = useAppStore();
   const [tab, setTab] = useState<'following' | 'foryou'>('foryou');
+  const [clock, setClock] = useState(renderedAt);
+  // The page is prerendered, possibly long ago: switch to the visitor's own time once hydration is done.
+  useEffect(() => setClock(wallClock()), []);
 
   const restaurantsById = useMemo(() => new Map(restaurants.map((r) => [r.id, r])), [restaurants]);
   const usersById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
@@ -33,11 +40,9 @@ export function FeedClient({
   );
 
   const visible = useMemo(() => {
-    const sorted = [...posts].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    if (tab === 'following') return sorted.filter((p) => followingSet.has(p.authorId));
-    // For You: blend of popularity and recency, restaurant + customer mixed.
-    return sorted.sort((a, b) => b.likes / (1 + daysAgo(b.createdAt)) - a.likes / (1 + daysAgo(a.createdAt)));
-  }, [posts, tab, followingSet]);
+    if (tab === 'following') return newestFirst(posts).filter((p) => followingSet.has(p.authorId));
+    return rankForYou(posts, clock);
+  }, [posts, tab, followingSet, clock]);
 
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-6">
@@ -73,6 +78,7 @@ export function FeedClient({
             <PostCard
               key={post.id}
               post={post}
+              age={postAgeLabel(post.createdAt, clock)}
               author={author}
               restaurant={restaurant}
               dishes={post.dishIds.map((id) => dishesById.get(id)).filter((d): d is Dish => Boolean(d))}
@@ -82,8 +88,4 @@ export function FeedClient({
       )}
     </div>
   );
-}
-
-function daysAgo(iso: string) {
-  return Math.max(0, (Date.now() - new Date(`${iso}T12:00:00`).getTime()) / 86_400_000);
 }
