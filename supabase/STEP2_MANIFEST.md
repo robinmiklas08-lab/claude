@@ -8,6 +8,8 @@ Step 3 addition (after Revision 5): `tests/run_tests.sh` gained section 5 for th
 
 Step 4B addition: `tests/step4_anon_privileges_report.sql` is new (read-only anon privilege report for the app's catalogue queries), `tests/run_tests.sh` gained section 6 (runs the report and five weakened-grant mutants on scratch databases) and `tests/README.md` lists the report. No migration, rollback or Step 3 file changed.
 
+Step 5B-2A addition: `tests/run_tests.sh` gained section 7 (profiles), its schema fingerprint no longer skips functions without explicit privileges or settings and now covers views and the write check of policies, and `tests/README.md` describes it. The new files are listed in `STEP5_MANIFEST.md`. No Step 2, 3 or 4 migration, rollback, test or report changed.
+
 Verify with: `cd supabase && sha256sum -c <(grep -E "^[0-9a-f]{64}  " STEP2_MANIFEST.md | sed "s#  supabase/#  #")`
 
 ## Current checksums (sha256)
@@ -19,9 +21,9 @@ Verify with: `cd supabase && sha256sum -c <(grep -E "^[0-9a-f]{64}  " STEP2_MANI
 df7132661ca191844540dde761119bbbdfe63b111af9dfa5f910e42263481109  supabase/rollbacks/20261221140001_foundation_down.sql
 caf0dbe183cf5c09d69f2308def383aec86aad5447eef5fb781ac3a38e191a58  supabase/rollbacks/20261221140002_places_down.sql
 bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6  supabase/rollbacks/20261221140003_media_down.sql
-7f136db61fb96d8df25d4eb0071b2a1a63c5861731ad9ffa533f2cb6a3a54bad  supabase/tests/README.md
+30ae4fdedece2be0014381de594f47e7d7248201bcd211986930dc551b2792e9  supabase/tests/README.md
 720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96  supabase/tests/bootstrap_supabase_like.sql
-e65b1734370badf6fe7ab1e0ae84fd6e2e6ddfae6a6cbf396cdf9002fc4279f7  supabase/tests/run_tests.sh
+e37cdf41d43e816a5d5c331539c61d11687a83f7c260d3a30343e3c3b7e0368f  supabase/tests/run_tests.sh
 825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2  supabase/tests/step2_tests.sql
 a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5  supabase/tests/step2_verify.sql
 d6d5cac2be2dfbfb3338d3058f3bead27389055d760668bf31c0b26da902f35e  supabase/tests/step2_verify_report.sql
@@ -40,7 +42,7 @@ e677cf7e6b7173332d30305de6415af381ede66d807ff578fa2f484536e83b53  supabase/tests
 | `supabase/rollbacks/20261221140003_media_down.sql` | `0003_down.sql` | `bb29ba38fbd464449b34ba75825f5c76aeb4a74007d8d9a2fb453b46200a34d6` | renamed only |
 | `supabase/tests/README.md` | (none) | | new |
 | `supabase/tests/bootstrap_supabase_like.sql` | `bootstrap_supabase_like.sql` | `720c675ff8706302da8dcde3f1cb67ac492caecdbdfde7144e11a32809686d96` | byte-identical |
-| `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only (relation to Revision 5). Changed after Step 2: sections 5 (Step 3 demo-data tests) and 6 (Step 4B privilege report) were added, so the checksum in this column is the Revision 5 one and differs from the current checksum in the list above |
+| `supabase/tests/run_tests.sh` | `run_tests.sh` | `5a8a714a6b23509daa6b72b3c715e639b3f1252c3fc7c91f12253b37d75ee458` | paths and filenames only (relation to Revision 5). Changed after Step 2: sections 5 (Step 3 demo-data tests), 6 (Step 4B privilege report) and 7 (Step 5B-2A profiles) were added, so the checksum in this column is the Revision 5 one and differs from the current checksum in the list above |
 | `supabase/tests/step2_tests.sql` | `step2_tests.sql` | `825cc750f69fc466aabfb99610b3a7f4b7871ce2a03e729f560474c6392a49e2` | byte-identical |
 | `supabase/tests/step2_verify.sql` | `step2_verify.sql` | `a0505afe7267b4f2ea627e4ebf68c0b0741c65fc889e8c3d257ba335158270e5` | byte-identical |
 | `supabase/tests/step2_verify_report.sql` | (none) | | new: read-only single-result-set version of `step2_verify.sql` (columns section, check_name, actual_value, status; 18 automatic PASS/FAIL checks plus B/B2 REVIEW rows) for the Supabase SQL Editor |

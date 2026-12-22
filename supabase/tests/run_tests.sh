@@ -112,6 +112,7 @@ EXPECTED_ASSERTIONS=${EXPECTED_ASSERTIONS:-220}   # total rows in t.results; a d
 EXPECTED_VERIFY_PASS=${EXPECTED_VERIFY_PASS:-18}  # PASS rows in step2_verify.sql sections A, A2, A3
 MIGRATIONS=(20261221140001_foundation 20261221140002_places 20261221140003_media)
 DOWNS=(20261221140003_media_down 20261221140002_places_down 20261221140001_foundation_down)
+PROFILES_MIGRATION=20261222150004_profiles   # Step 5B-2A, tested in section 7; sections 1-6 cover the catalogue without it
 OUT=$(mktemp -d); trap 'rm -rf "$OUT"' EXIT
 
 psql_db()  { local db=$1; shift; psql "$PG_URL/$db" -X -q -v ON_ERROR_STOP=1 "$@"; }   # every call stops at the first error
@@ -123,6 +124,8 @@ case "$SERVER_ADDR" in 127.0.0.1|::1|"") ;; *) fail "server address $SERVER_ADDR
 new_db() { psql_db postgres -c "drop database if exists $1" -c "create database $1" >/dev/null; psql_db "$1" -f "$T/bootstrap_supabase_like.sql"; }
 apply_all() {  # one transaction per file (-1), like the Supabase CLI
   for f in "${MIGRATIONS[@]}"; do psql_db "$1" -1 -f "$MIG_DIR/$f.sql" >/dev/null || fail "migration $f"; done; }
+# fingerprint <db> [regular expression for objects to leave out]
+# Every part that can be null needs coalesce: a null would silently drop the whole line from the comparison.
 fingerprint() { psql_val "$1" -c "
   select md5(string_agg(x, E'\n' order by x)) from (
     select 'col:'||c.relname||'.'||a.attname||':'||format_type(a.atttypid,a.atttypmod)||':'||a.attnotnull::text||':'||coalesce(pg_get_expr(d.adbin,d.adrelid),'')||':'||coalesce(a.attacl::text,'') as x
@@ -131,12 +134,13 @@ fingerprint() { psql_val "$1" -c "
     union all select 'con:'||conrelid::regclass||':'||conname||':'||pg_get_constraintdef(oid) from pg_constraint where connamespace='public'::regnamespace
     union all select 'idx:'||indexdef from pg_indexes where schemaname='public'
     union all select 'trg:'||tgrelid::regclass||':'||tgname||':'||tgenabled::text||':'||pg_get_triggerdef(oid) from pg_trigger where not tgisinternal
-    union all select 'pol:'||schemaname||'.'||tablename||':'||policyname||':'||cmd||':'||roles::text||':'||coalesce(qual,'') from pg_policies where schemaname='public'
-    union all select 'fn:'||p.oid::regprocedure||':'||p.proowner::regrole||':'||p.proacl::text||':'||p.proconfig::text||':'||pg_get_functiondef(p.oid) from pg_proc p where pronamespace in ('public'::regnamespace,'private'::regnamespace)
+    union all select 'pol:'||schemaname||'.'||tablename||':'||policyname||':'||permissive||':'||cmd||':'||roles::text||':'||coalesce(qual,'')||':'||coalesce(with_check,'') from pg_policies where schemaname='public'
+    union all select 'fn:'||p.oid::regprocedure||':'||p.proowner::regrole||':'||coalesce(p.proacl::text,'')||':'||coalesce(p.proconfig::text,'')||':'||pg_get_functiondef(p.oid) from pg_proc p where pronamespace in ('public'::regnamespace,'private'::regnamespace)
     union all select 'rel:'||c.relname||':'||c.relrowsecurity::text||':'||coalesce(c.relacl::text,'') from pg_class c where relnamespace='public'::regnamespace and relkind='r'
+    union all select 'view:'||c.oid::regclass||':'||coalesce(c.relacl::text,'')||':'||pg_get_viewdef(c.oid) from pg_class c where relnamespace in ('public'::regnamespace,'private'::regnamespace) and relkind in ('v','m')
     union all select 'enum:'||t.typname||':'||string_agg(e.enumlabel,',' order by e.enumsortorder) from pg_type t join pg_enum e on e.enumtypid=t.oid where t.typnamespace='public'::regnamespace group by t.typname
     union all select 'nsp:'||nspname||':'||coalesce(nspacl::text,'') from pg_namespace where nspname='private'
-  ) s"; }
+  ) s where x !~ '${2:-^$}'"; }
 
 # check_verify <db> <label>: runs step2_verify.sql, fails on psql error, any FAIL row, or a wrong PASS count
 check_verify() {
@@ -186,7 +190,7 @@ echo "== 5. Step 3 demo data: seed (twice), verify report, removal, negative tes
 SEED_DIR=$T/../seed
 EXPECTED_STEP3_ASSERTIONS=${EXPECTED_STEP3_ASSERTIONS:-143}      # total rows in t.results of step3_demo_tests.sql
 EXPECTED_STEP3_VERIFY_PASS=${EXPECTED_STEP3_VERIFY_PASS:-22}     # PASS rows in section A of step3_demo_verify_report.sql
-[ "$(ls "$MIG_DIR" | wc -l)" -eq "${#MIGRATIONS[@]}" ] || fail "supabase/migrations must contain exactly the ${#MIGRATIONS[@]} approved migrations (the seed must never live there)"
+[ "$(ls "$MIG_DIR")" = "$(printf '%s.sql\n' "${MIGRATIONS[@]}" "$PROFILES_MIGRATION")" ] || fail "supabase/migrations must contain exactly the $((${#MIGRATIONS[@]} + 1)) approved migrations (the seed must never live there)"
 for f in "$SEED_DIR/step3_demo_seed.sql" "$SEED_DIR/step3_demo_remove.sql" "$SEED_DIR/step3_demo_verify_report.sql"; do [ -f "$f" ] || fail "missing $f"; done
 new_db rt_step3; apply_all rt_step3
 export STEP3_SEED="$SEED_DIR/step3_demo_seed.sql" STEP3_REMOVE="$SEED_DIR/step3_demo_remove.sql" STEP3_VERIFY="$SEED_DIR/step3_demo_verify_report.sql"
@@ -238,4 +242,162 @@ s4_mutant "anon can run another private function" "grant execute on function pri
 psql_db postgres -c "drop database if exists rt_step4m" >/dev/null
 echo "step 4 privilege report: $S4_PASS PASS, 0 FAIL, $S4_REV REVIEW rows; 5 of 5 weakened-grant mutants detected"
 
-echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean; step 3: $S3_TOTAL assertions, $S3_RPASS report checks; step 4: $S4_PASS privilege checks"
+echo "== 7. Step 5B-2A profiles: catalogue unchanged, behaviour, privilege report, rollback, negative checks"
+EXPECTED_STEP5_ASSERTIONS=${EXPECTED_STEP5_ASSERTIONS:-103}   # total rows in t.results of step5_profiles_tests.sql
+EXPECTED_STEP5_PASS=${EXPECTED_STEP5_PASS:-39}                # PASS rows in step5_profiles_report.sql, without the summary
+S5_REPORT="$T/step5_profiles_report.sql"
+# Left out of the catalogue comparison: exactly these objects, matched by what they ARE (each line of the fingerprint starts with
+# that). A catalogue object that merely mentions profiles, for example a foreign key to it, is still compared.
+S5_OBJECTS='^(col:profiles[.]|con:profiles:|trg:profiles:|pol:public[.]profiles:|rel:profiles:'
+S5_OBJECTS+='|idx:CREATE (UNIQUE INDEX profiles_(pkey|auth_user_id_key|handle_key)|INDEX profiles_city_id_idx) ON public[.]profiles '
+S5_OBJECTS+='|fn:private[.](normalize_profile|forbid_profile_identity_change)[(][)]:)'
+new_db5()    { new_db "$1"; psql_db "$1" -f "$T/bootstrap_auth_like.sql"; apply_all "$1"; }
+apply5()     { psql_db "$1" -1 -f "$MIG_DIR/$PROFILES_MIGRATION.sql" >/dev/null; }
+report5()    { psql_val "$1" -F '|' -c "set default_transaction_read_only = on" -f "$S5_REPORT"; }
+failures()   { psql_val "$1" -c "select count(*) from t.results where not ok"; }
+
+# Without Supabase Auth the migration must stop before it creates anything
+new_db rt_step5; apply_all rt_step5
+if apply5 rt_step5 2>"$OUT/s5_noauth.txt"; then fail "step 5: the migration ran without Supabase Auth"; fi
+grep -q "Supabase Auth .* is missing" "$OUT/s5_noauth.txt" || fail "step 5: unexpected error without Supabase Auth"
+[ "$(fingerprint rt_step5)" = "$FP_FIRST" ] || fail "step 5: the refused migration changed the schema"
+
+# The catalogue: every table, column, grant, policy, trigger and function outside profiles is exactly as before
+new_db5 rt_step5; apply5 rt_step5 || fail "migration $PROFILES_MIGRATION"
+[ "$(fingerprint rt_step5 "$S5_OBJECTS")" = "$FP_FIRST" ] || fail "step 5: the migration changed something outside profiles"
+echo "catalogue schema with profiles: identical to section 1"
+psql_db postgres -c "drop database if exists rt_step5t" -c "create database rt_step5t template rt_step5" >/dev/null   # clean template
+
+report5 rt_step5 > "$OUT/step5_report.txt" || fail "step 5 report: psql error"
+S5_PASS=$(awk -F'|' '$1!="SUMMARY" && $NF=="PASS"' "$OUT/step5_report.txt" | wc -l); S5_FAIL=$(awk -F'|' '$NF=="FAIL"' "$OUT/step5_report.txt" | wc -l)
+[ "$S5_FAIL" -eq 0 ] && [ "$S5_PASS" -eq "$EXPECTED_STEP5_PASS" ] || { cat "$OUT/step5_report.txt" >&2; fail "step 5 report: $S5_PASS PASS (expected $EXPECTED_STEP5_PASS), $S5_FAIL FAIL"; }
+echo "step 5 report: $S5_PASS PASS, 0 FAIL"
+
+# The earlier suites on a database that has profiles
+psql_db rt_step5 -f "$T/step2_tests.sql" > /dev/null || fail "step 2 tests with profiles: psql error"
+# One assertion counts every trigger in public: 19 for the catalogue, and profiles adds 3. Nothing else may differ.
+S5_S2=$(psql_val rt_step5 -F '|' -c "select label, detail from t.results where not ok")
+[ "$S5_S2" = '19 guard triggers exist and are enabled|22 found' ] && [ "$(psql_val rt_step5 -c "select count(*) from t.results")" -eq "$EXPECTED_ASSERTIONS" ] || fail "step 2 tests with profiles: unexpected result: $S5_S2"
+S5_S4=$(psql_val rt_step5t -F '|' -f "$S4_REPORT" | awk -F'|' '$1!="SUMMARY" && $1!="G" && $4=="PASS"' | wc -l)
+[ "$S5_S4" -eq "$EXPECTED_STEP4_PASS" ] || fail "step 4 report with profiles: $S5_S4 PASS rows, expected $EXPECTED_STEP4_PASS"
+# step2_verify.sql allows no write privilege at all, so exactly one of its checks must now fail, and only because of profiles
+S5_V=$(psql_val rt_step5t -F '|' -f "$T/step2_verify.sql" | awk -F'|' '$2=="FAIL"')
+[ "$(wc -l <<< "$S5_V")" -eq 1 ] && [[ $S5_V == 'anon/authenticated/PUBLIC column privileges other than SELECT|FAIL|'* ]] \
+  && [ -z "$(cut -d'|' -f3 <<< "$S5_V" | tr ',' '\n' | grep -v '^ *profiles\.' || true)" ] || fail "step 2 verification with profiles: unexpected result: $S5_V"
+echo "earlier suites with profiles: step 2 $((EXPECTED_ASSERTIONS - 1)) of $EXPECTED_ASSERTIONS (the trigger count is 19 + 3), step 4 report $S5_S4 PASS; step2_verify.sql differs only by the profile columns"
+
+# Behaviour
+s5_db() { psql_db postgres -c "drop database if exists $1" -c "create database $1 template rt_step5t" >/dev/null; }
+s5_db rt_step5b; psql_db rt_step5b -f "$T/step5_profiles_tests.sql" > /dev/null || fail "step 5 tests: psql error"
+S5_TOTAL=$(psql_val rt_step5b -c "select count(*) from t.results")
+if [ "$(failures rt_step5b)" -ne 0 ]; then psql_val rt_step5b -F ' | ' -c "select label, detail from t.results where not ok order by n" >&2; fail "step 5 assertion(s) failed"; fi
+[ "$S5_TOTAL" -eq "$EXPECTED_STEP5_ASSERTIONS" ] || fail "expected $EXPECTED_STEP5_ASSERTIONS step 5 assertions, got $S5_TOTAL (tests skipped or added without updating the runner)"
+echo "step 5 assertions: total $S5_TOTAL, PASS $S5_TOTAL, FAIL 0"
+
+# Rollback. The first four ways to run it have no transaction option and no stop at the first error, on purpose.
+S5_DOWN="$DOWN_DIR/${PROFILES_MIGRATION}_down.sql"
+plain5()     { local db=$1; shift; psql "$PG_URL/$db" -X -q "$@" >/dev/null 2>&1 || true; }   # the result is judged by what is left, not by the exit code
+S5_FP=$(fingerprint rt_step5t)
+s5_kept()    { [ "$(fingerprint "$1")" = "$S5_FP" ] && [ "$(psql_val "$1" -c "select count(*) from public.profiles")" -eq "$S5_ROWS" ] || fail "step 5 rollback without confirmation removed something: $2"; }
+s5_gone()    { [ "$(fingerprint "$1")" = "$FP_FIRST" ] || fail "step 5 rollback did not restore the previous schema: $2"
+               [ "$(psql_val "$1" -c "select count(*) from auth.users")" -eq "$3" ] || fail "step 5 rollback removed accounts: $2"; }
+S5_USERS=$(psql_val rt_step5b -c "select count(*) from auth.users"); S5_ROWS=$(psql_val rt_step5b -c "select count(*) from public.profiles")
+[ "$S5_ROWS" -gt 0 ] || fail "step 5 rollback: the test database has no profiles, so a refusal would prove nothing"
+psql_db rt_step5b -c "drop schema t cascade" >/dev/null 2>&1
+plain5 rt_step5b -f "$S5_DOWN";                                                       s5_kept rt_step5b "plain psql -f"
+plain5 rt_step5b -c "$(cat "$S5_DOWN")";                                              s5_kept rt_step5b "sent as one query, like the SQL editor"
+plain5 rt_step5b -c "set resto.confirm_drop_profiles = 'no'" -f "$S5_DOWN";           s5_kept rt_step5b "a confirmation other than yes"
+if psql_db rt_step5b -1 -f "$S5_DOWN" >/dev/null 2>&1; then fail "step 5 rollback reported success without confirmation"; fi
+s5_kept rt_step5b "one transaction, stop at the first error"
+plain5 rt_step5b -c "set resto.confirm_drop_profiles = 'yes'" -f "$S5_DOWN";          s5_gone rt_step5b "confirmed, plain psql -f" "$S5_USERS"
+apply5 rt_step5b || fail "step 5: apply again after the rollback"
+[ "$(fingerprint rt_step5b)" = "$S5_FP" ] || fail "step 5: schema after down/up differs from the first apply"
+plain5 rt_step5b -f "$S5_DOWN";                                                       s5_gone rt_step5b "empty table, plain psql -f" "$S5_USERS"
+apply5 rt_step5b; psql_db rt_step5b -1 -f "$S5_DOWN" >/dev/null || fail "step 5 rollback of an empty table"
+s5_gone rt_step5b "empty table, one transaction" "$S5_USERS"
+# A rollback that fails half-way must keep everything: here something else depends on the last function it drops
+s5_db rt_step5b; psql_db rt_step5b -c "create table private.dep(handle text, display_name text, bio text); create trigger x before insert on private.dep for each row execute function private.normalize_profile()"
+plain5 rt_step5b -f "$S5_DOWN"
+[ "$(psql_val rt_step5b -c "select to_regclass('public.profiles') is not null and to_regprocedure('private.forbid_profile_identity_change()') is not null")" = t ] || fail "step 5 rollback stopped half-way"
+echo "step 5 rollback: with $S5_ROWS profiles refused in 4 of 4 ways and nothing lost; confirmed: clean; empty table: clean in 2 of 2 ways; all or nothing"
+
+# Newer Supabase projects grant nothing by default on new tables: the result must be the same
+new_db5 rt_step5b
+psql_db rt_step5b -c "alter default privileges in schema public revoke all on tables from anon, authenticated, service_role"
+apply5 rt_step5b || fail "step 5: apply without default privileges"
+report5 rt_step5b | grep -q '^SUMMARY.*|PASS$' || fail "step 5 report without default privileges"
+
+# Weakened copies. "both" must be noticed by the report and by the tests, "report" by the report (the tests cannot see it).
+# With a fourth argument exactly those assertions must fail, so the copy proves that one rule and nothing else.
+S5_MUTANTS=0
+s5_mutant() { local by=$1 label=$2 sql=$3 only=${4-} seen="" failed
+  s5_db rt_step5m; psql_db rt_step5m -c "$sql" >/dev/null || fail "step 5 mutant: $label"
+  if report5 rt_step5m | grep '^SUMMARY.*|FAIL$' >/dev/null; then seen=report; fi
+  if [[ $by == both ]]; then
+    if ! psql_db rt_step5m -f "$T/step5_profiles_tests.sql" >/dev/null 2>&1 || [ "$(failures rt_step5m)" -ne 0 ]; then seen="$seen tests"; fi
+  fi
+  case $by in both) [[ $seen == "report tests" ]] ;; *) [[ $seen == report ]] ;; esac || fail "step 5 mutant not noticed by $by: $label (noticed by: ${seen:-nobody})"
+  if [[ -n $only ]]; then
+    failed=$(psql_val rt_step5m -c "select string_agg(label, ' + ' order by n) from t.results where not ok")
+    [ "$failed" = "$only" ] || fail "step 5 mutant $label: expected only [$only] to fail, got [$failed]"
+  fi
+  S5_MUTANTS=$((S5_MUTANTS+1)); }
+# Access
+s5_mutant both   "RLS off"                         "alter table public.profiles disable row level security"
+s5_mutant both   "everyone's profile readable"     "alter policy profiles_own_read on public.profiles using (true)"
+s5_mutant report "a hidden 'or true' on insert"    "alter policy profiles_own_insert on public.profiles with check ((select auth.uid()) = auth_user_id or true)"
+s5_mutant both   "an extra read policy"            "create policy x on public.profiles for select to authenticated using (hue = 30)"
+s5_mutant both   "update policy without owner"     "alter policy profiles_own_update on public.profiles using (true) with check (true)" \
+  'A changing "everyone" changes only A + B is unchanged + A changes something'
+s5_mutant report "update policy without its check" "alter policy profiles_own_update on public.profiles with check (true)"
+s5_mutant both   "anonymous sign-ins allowed"      "drop policy profiles_no_anonymous on public.profiles"
+s5_mutant both   "guest may read a column"         "grant select (handle) on public.profiles to anon; create policy x on public.profiles for select to anon using (true)"
+s5_mutant both   "auth_user_id writable on insert" "grant insert (auth_user_id) on public.profiles to authenticated"
+s5_mutant both   "auth_user_id writable on update" "grant update (auth_user_id) on public.profiles to authenticated"
+s5_mutant both   "handle no longer locked"         "grant update (handle) on public.profiles to authenticated"
+s5_mutant both   "delete allowed"                  "grant delete on public.profiles to authenticated"
+s5_mutant both   "service_role may read"           "grant select on public.profiles to service_role"
+s5_mutant report "a writable catalogue table"      "grant update (name) on public.dishes to authenticated"
+# Rules, triggers and functions that are missing or off
+s5_mutant both   "identity trigger off"            "alter table public.profiles disable trigger profiles_forbid_identity_change"
+s5_mutant both   "handle not normalised"           "alter table public.profiles disable trigger profiles_normalize"
+s5_mutant both   "reserved handles allowed"        "alter table public.profiles drop constraint profiles_handle_not_reserved"
+s5_mutant both   "duplicate handles allowed"       "alter table public.profiles drop constraint profiles_handle_key"
+s5_mutant both   "account deletion blocked"        "alter table public.profiles drop constraint profiles_auth_user_id_fkey, add constraint profiles_auth_user_id_fkey foreign key (auth_user_id) references auth.users(id)"
+s5_mutant both   "owner not taken from the session" "alter table public.profiles alter column auth_user_id drop default"
+s5_mutant report "profile made by a sign-up trigger" "create function private.x() returns trigger language plpgsql as 'begin return new; end'; create trigger x after insert on auth.users for each row execute function private.x()"
+# The same name, but other content
+s5_mutant report "one reserved name missing"       "$(psql_val rt_step5t -c "select 'alter table public.profiles drop constraint profiles_handle_not_reserved, add constraint profiles_handle_not_reserved ' || replace(pg_get_constraintdef(oid), '''root''::text, ', '') from pg_constraint where conname = 'profiles_handle_not_reserved'")"
+s5_mutant both   "handle format emptied"           "alter table public.profiles drop constraint profiles_handle_format, add constraint profiles_handle_format check (true)"
+s5_mutant report "colour limit raised"             "alter table public.profiles drop constraint profiles_hue_check, add constraint profiles_hue_check check (hue between 0 and 3600)"
+s5_mutant both   "identity function emptied"       "create or replace function private.forbid_profile_identity_change() returns trigger language plpgsql set search_path = '' as 'begin return new; end'"
+s5_mutant both   "normalising function emptied"    "create or replace function private.normalize_profile() returns trigger language plpgsql set search_path = '' as 'begin return new; end'"
+s5_mutant report "function with the owner's rights" "alter function private.normalize_profile() security definer"
+s5_mutant both   "identity trigger with 'when false'" "drop trigger profiles_forbid_identity_change on public.profiles; create trigger profiles_forbid_identity_change before update on public.profiles for each row when (false) execute function private.forbid_profile_identity_change()"
+s5_mutant report "an extra trigger"                "create trigger x before insert on public.profiles for each row execute function private.set_updated_at()"
+# Ways to show profiles to others
+s5_mutant report "a view"                          "create view public.x as select handle from public.profiles"
+s5_mutant report "a materialized view"             "create materialized view public.x as select handle from public.profiles"
+s5_mutant report "a view in another schema"        "create view private.x as select handle from public.profiles"
+s5_mutant report "a function that reads profiles"  "create function public.x() returns setof text language sql security definer set search_path = '' as 'select handle from public.profiles'; revoke all on function public.x() from public, anon, authenticated"
+s5_mutant report "a function with a parsed body"   "create function private.x() returns bigint language sql begin atomic select count(*) from public.profiles; end; revoke all on function private.x() from public"
+s5_mutant report "a function that hides the name"  "create function public.x() returns setof text language plpgsql security definer set search_path = '' as 'begin return query execute ''select handle from public.pro'' || ''files''; end'"
+s5_mutant report "a table that refers to profiles" "create table private.x(id uuid references public.profiles(id))"
+echo "step 5 negative checks: $S5_MUTANTS of $S5_MUTANTS weakened copies noticed"
+
+# The catalogue comparison must notice a catalogue object that mentions profiles
+s5_catalogue() { s5_db rt_step5m; psql_db rt_step5m -c "$2" >/dev/null || fail "step 5 catalogue change: $1"
+  [ "$(fingerprint rt_step5m "$S5_OBJECTS")" != "$FP_FIRST" ] || fail "step 5: the catalogue comparison did not notice: $1"; }
+s5_catalogue "a foreign key from restaurants to profiles" "alter table public.restaurants add constraint restaurants_published_by_fkey foreign key (published_by) references public.profiles(id)"
+s5_catalogue "a catalogue policy that mentions profiles"  "create policy x on public.dishes for select to authenticated using (exists (select 1 from public.profiles))"
+s5_catalogue "a new function that mentions profiles"      "create function private.x() returns bigint language sql as 'select count(*) from public.profiles'"
+s5_catalogue "a catalogue index named like profiles"      "create index profiles_x on public.dishes (name)"
+s5_catalogue "a catalogue constraint named like profiles" "alter table public.cities add constraint profiles_x check (true)"
+FP_POL=$(s5_db rt_step5m; psql_db rt_step5m -c "create policy x on public.dishes for insert to authenticated with check (false)"; fingerprint rt_step5m)
+psql_db rt_step5m -c "alter policy x on public.dishes with check (exists (select 1 from public.profiles))"
+[ "$(fingerprint rt_step5m)" != "$FP_POL" ] || fail "step 5: the catalogue comparison did not notice a changed write check of a policy"
+s5_catalogue "a view that mentions profiles"             "create view public.x as select handle from public.profiles"
+echo "step 5 catalogue comparison: 7 of 7 changes that mention profiles noticed"
+for d in rt_step5 rt_step5t rt_step5b rt_step5m; do psql_db postgres -c "drop database if exists $d" >/dev/null; done
+
+echo "ALL CHECKS PASSED: $TOTAL_N assertions, $EXPECTED_VERIFY_PASS verification rows, rollback cycle clean; step 3: $S3_TOTAL assertions, $S3_RPASS report checks; step 4: $S4_PASS privilege checks; step 5: $S5_TOTAL assertions, $S5_PASS report checks, $S5_MUTANTS negative checks"
