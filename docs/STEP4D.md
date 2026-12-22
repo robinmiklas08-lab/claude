@@ -5,7 +5,9 @@ test suites and the Live Guard are described in [STEP4C.md](STEP4C.md).
 No project ref, key or URL belongs in this file or anywhere else in the repository.
 
 **Status.** Steps 4D-1 to 4D-3 are finished and tested on demo data and against a local stand-in for Supabase.
-**No test has been run against a real Supabase project or a real hosting platform yet.** Demo mode looks and behaves as before.
+The live suite has since passed on the real RESTO Development project, read-only: 142 of 142 ([results](STEP4C.md#results-so-far)). It
+covers the lists and the detail pages, not the guest profile or the build mode lock. Production was not touched.
+**No test has been run on a real hosting platform yet.** Demo mode looks and behaves as before.
 
 1. [4D-1: guest profile](#1-4d-1-guest-profile)
 2. [4D-2: restaurant and dish pages](#2-4d-2-restaurant-and-dish-pages)

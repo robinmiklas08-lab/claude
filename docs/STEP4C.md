@@ -5,7 +5,8 @@ The guest profile, the detail pages and the build mode lock came later: see [STE
 No project ref, key or URL belongs in this file or anywhere else in the repository.
 
 **Status.** Discover (`/`) and Search (`/search`) are ready for Supabase mode and tested against a local stand-in.
-**No test has been run against a real Supabase project yet.** Without configuration the app runs on demo data.
+**The live suite has passed on the real RESTO Development project: 142 of 142, read-only** ([results](#results-so-far)). Production was
+not touched. Without configuration the app runs on demo data.
 
 1. [Architecture](#1-architecture)
 2. [Demo mode and Supabase mode](#2-demo-mode-and-supabase-mode)
@@ -253,6 +254,21 @@ git status --short                # should print nothing
 
 Never loosen a guard rule or a test to make a run pass.
 
+### Results so far
+
+The project owner ran the suite on their own computer against the real **RESTO Development** project and reported these results:
+
+| Run | Result | Notes |
+|---|---|---|
+| 1 | 140 passed, 2 failed | One test of the browser lock, at both widths. The WebRTC switch had no effect in the headless browser that Playwright uses by default. The test page is local, so this did not concern the data. Fixed in commit `01b739f` |
+| 2, after the fix | **142 passed** | – |
+
+- **Read-only.** The tests only read the catalogue. The server lets nothing but GET and HEAD reach `cities`, `restaurants` and
+  `dishes`, and a test fails if its page tries to write.
+- **Production was not touched.** The suite accepts the Development project only ([section 6](#6-how-production-is-protected)).
+- **Not proven by these runs:** that the database itself refuses writes (no test tries one there), four missing closed-day opening-hours rows, and
+  `/feed`, `/rewards` and `/profile`, which the live suite does not open.
+
 ## 6. How Production is protected
 
 1. **The app** ignores `RESTO_DATA_SOURCE=supabase` outside development unless `RESTO_SUPABASE_PRODUCTION_ENABLED` is exactly
@@ -285,7 +301,8 @@ buttons failed silently for a restaurant without a loyalty programme. A separate
 
 **Not verified yet**
 
-- Real Development data, grants and RLS have not been exercised by the app.
+- The live runs only read the published catalogue ([results](#results-so-far)). They do not show that RLS hides unpublished rows or that
+  the database refuses writes. The local database tests in `supabase/tests/` cover both.
 - The 60 s cache was tested with `next start` on one machine. A hosted platform may behave differently.
 - The build mode lock was not tested on a hosting platform or behind a CDN ([its limits](STEP4D.md#4-limits-of-the-lock)).
 - The city centre of Pärnu is approximate. Maa-amet verification is required before Step 15.
