@@ -20,6 +20,17 @@ export function formatCount(value: number): string {
   return String(value);
 }
 
+/** City names for the mobile header, e.g. "Tallinn · Riga". Only whole names that fit the width; the first always shows. */
+export function cityLine(names: string[], maxLength = 34): string {
+  let line = names[0] ?? '';
+  for (const name of names.slice(1)) {
+    const next = `${line} · ${name}`;
+    if (next.length > maxLength) break;
+    line = next;
+  }
+  return line;
+}
+
 export function formatDate(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }

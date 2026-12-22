@@ -12,9 +12,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Photo } from '@/components/ui/Photo';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Icon } from '@/components/ui/Icon';
+import { NoRatings } from '@/components/ui/NoRatings';
 import { Stars } from '@/components/ui/Stars';
 import { cn } from '@/lib/cn';
 import { formatCount, timeAgo } from '@/lib/format';
+import { hasRatings } from '@/lib/ratings';
 import { useAppStore } from '@/lib/store';
 import type { Dish, MenuCategory, Post, Restaurant, Review, User } from '@/lib/types';
 import { MENU_ORDER } from '@/lib/menu';
@@ -112,6 +114,7 @@ export function RestaurantTabs({
 }
 
 function ReviewsPanel({ reviews, users, restaurant, alreadyReviewed }: { reviews: Review[]; users: Record<string, User>; restaurant: Restaurant; alreadyReviewed: boolean }) {
+  const { dataSource } = useAppStore();
   const all = useTargetReviews(reviews, { type: 'restaurant', id: restaurant.id });
   const shown = useRatingOverlay().restaurant(restaurant);
   const breakdown = [5, 4, 3, 2, 1].map((s) => ({ s, n: all.filter((r) => Math.round(r.rating) === s).length }));
@@ -122,8 +125,14 @@ function ReviewsPanel({ reviews, users, restaurant, alreadyReviewed }: { reviews
       <aside className="flex flex-col gap-6 md:sticky md:top-28 md:self-start">
         <div className="flex flex-col gap-4 rounded-3xl bg-card p-6">
           <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Restaurant rating</p>
-          <p className="font-serif text-5xl">{shown.rating.toFixed(1)}</p>
-          <Stars value={shown.rating} />
+          {hasRatings(shown) ? (
+            <>
+              <p className="font-serif text-5xl">{shown.rating.toFixed(1)}</p>
+              <Stars value={shown.rating} />
+            </>
+          ) : (
+            <NoRatings />
+          )}
           <p className="text-xs text-muted">{formatCount(shown.reviewCount)} reviews on RESTO</p>
           <ul className="mt-2 flex flex-col gap-1.5">
             {breakdown.map(({ s, n }) => (
@@ -136,7 +145,9 @@ function ReviewsPanel({ reviews, users, restaurant, alreadyReviewed }: { reviews
               </li>
             ))}
           </ul>
-          <p className="text-[11px] text-muted">Shown breakdown covers reviews loaded in this demo.</p>
+          <p className="text-[11px] text-muted">
+            {dataSource === 'demo' ? 'Shown breakdown covers reviews loaded in this demo.' : 'Shown breakdown covers reviews loaded on this page.'}
+          </p>
         </div>
         <ReviewComposer target={{ type: 'restaurant', id: restaurant.id }} targetName={restaurant.name} alreadyReviewed={alreadyReviewed} />
       </aside>

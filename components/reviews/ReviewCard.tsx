@@ -1,11 +1,13 @@
 import { Avatar } from '@/components/ui/Avatar';
 import { Photo } from '@/components/ui/Photo';
 import { Stars } from '@/components/ui/Stars';
+import { CURRENT_USER_ID } from '@/lib/data/seed';
 import { formatDate } from '@/lib/format';
 import type { Review, User } from '@/lib/types';
 
 export function ReviewCard({ review, author, targetName }: { review: Review; author?: User; targetName?: string }) {
-  const name = author?.name ?? 'RESTO member';
+  // Without accounts (Supabase mode) this browser's own reviews have no user record: they belong to the guest.
+  const name = author?.name ?? (review.authorId === CURRENT_USER_ID ? 'Guest' : 'RESTO member');
   return (
     <article className="flex flex-col gap-4 rounded-3xl bg-card p-5 md:p-6">
       <header className="flex items-center gap-3">

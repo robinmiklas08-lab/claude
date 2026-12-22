@@ -49,3 +49,16 @@ test.describe('Dish details', () => {
     await expectNoHorizontalOverflow(page);
   });
 });
+
+test.describe('Demo mode shows none of the Supabase-mode labels', () => {
+  for (const url of [`/restaurant/${RESTAURANT.slug}`, `/dish/${DISH.id}`]) {
+    test(`${url}: stars, no Demo or Unavailable label, and the original city line`, async ({ page }) => {
+      await page.goto(url);
+      await waitForApp(page);
+      const main = page.getByRole('main');
+      await expect(main.locator('section').first().locator('[aria-label^="Rated"]')).toBeVisible();
+      for (const text of ['Demo', 'Unavailable', 'No ratings yet', 'Guest']) await expect(main.getByText(text, { exact: true })).toHaveCount(0);
+      await expect(page.locator('header').nth(1).locator('span').last()).toHaveText('Tallinn · Helsinki · Riga · Lisbon');
+    });
+  }
+});

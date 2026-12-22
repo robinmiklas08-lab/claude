@@ -1,7 +1,9 @@
 'use client';
 
+import { NoRatings } from '@/components/ui/NoRatings';
 import { Stars } from '@/components/ui/Stars';
 import { formatCount, formatPrice } from '@/lib/format';
+import { hasRatings } from '@/lib/ratings';
 import { useRatingOverlay } from '@/lib/store';
 import type { Dish } from '@/lib/types';
 
@@ -16,7 +18,7 @@ export function DishStats({ dish }: { dish: Dish }) {
       </div>
       <div>
         <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Rating</p>
-        <Stars value={shown.rating} />
+        {hasRatings(shown) ? <Stars value={shown.rating} /> : <NoRatings />}
       </div>
       <div>
         <p className="text-[11px] uppercase tracking-[0.18em] text-muted">Reviews</p>

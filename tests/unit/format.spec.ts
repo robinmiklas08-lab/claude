@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { isOpenNow, todayIndex, todayWindow } from '@/lib/format';
+import { CITIES } from '@/lib/data/seed';
+import { cityLine, isOpenNow, todayIndex, todayWindow } from '@/lib/format';
 import { hoursOn, restaurantFixture } from './fixtures';
 
 // Mon-Sat 11:00-21:00, Sunday closed, evaluated on the Tallinn wall clock.
@@ -71,5 +72,23 @@ test.describe('opening hours without a timezone (built-in demo data)', () => {
       const now = new Date(2026, 5, d, 12, 0);
       expect(todayIndex(demo, now)).toBe(now.getDay());
     }
+  });
+});
+
+test.describe('city line in the mobile header', () => {
+  test('the built-in demo cities give exactly the original text', () => {
+    expect(cityLine(CITIES.map((c) => c.name))).toBe('Tallinn · Helsinki · Riga · Lisbon');
+  });
+
+  test('no city, one city, and a first name that is too long on its own', () => {
+    expect(cityLine([])).toBe('');
+    expect(cityLine(['Pärnu'])).toBe('Pärnu');
+    expect(cityLine(['Llanfairpwllgwyngyllgogerychwyrndrobwll', 'Riga'])).toBe('Llanfairpwllgwyngyllgogerychwyrndrobwll');
+  });
+
+  test('stops before the first name that no longer fits; names are never cut', () => {
+    expect(cityLine(['Haapsalu', 'Kuressaare', 'Narva', 'Paide', 'Pärnu'])).toBe('Haapsalu · Kuressaare · Narva');
+    expect(cityLine(['Aa', 'Bb'], 7)).toBe('Aa · Bb'); // exactly the limit
+    expect(cityLine(['Aa', 'Bb'], 6)).toBe('Aa');
   });
 });

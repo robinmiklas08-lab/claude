@@ -53,6 +53,21 @@ test.describe('card and filter source guards', () => {
     expect(dish).toContain('dish.isAvailable === false && <UnavailableLabel />');
   });
 
+  test('detail pages follow the same rules: flags for the badges, "No ratings yet" for unrated items', () => {
+    const restaurant = read('app/restaurant/[slug]/page.tsx');
+    expect(restaurant).toContain('restaurant.isDemo && <DemoBadge />');
+    const dish = read('app/dish/[id]/page.tsx');
+    expect(dish).toContain('dish.isDemo && <DemoBadge />');
+    expect(dish).toContain('dish.isAvailable === false && <UnavailableLabel />');
+    for (const f of ['components/restaurant/RestaurantStats.tsx', 'components/dish/DishStats.tsx']) {
+      expect(read(f)).toMatch(/hasRatings\(shown\) \? <Stars[^>]*\/> : <NoRatings \/>/);
+    }
+  });
+
+  test('only this browser\'s own review is signed "Guest"; any other unknown author stays "RESTO member"', () => {
+    expect(read('components/reviews/ReviewCard.tsx')).toContain("author?.name ?? (review.authorId === CURRENT_USER_ID ? 'Guest' : 'RESTO member')");
+  });
+
   test('rating filters and sorts are gated on ratingsAvailable', () => {
     const bar = read('components/discover/FilterBar.tsx');
     expect(bar).toContain('disabled={r !== 0 && !ratingsAvailable}');

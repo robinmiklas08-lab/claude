@@ -4,6 +4,7 @@ import { RestaurantActions } from '@/components/restaurant/RestaurantActions';
 import { RestaurantHours } from '@/components/restaurant/RestaurantHours';
 import { RestaurantStats } from '@/components/restaurant/RestaurantStats';
 import { RestaurantTabs } from '@/components/restaurant/RestaurantTabs';
+import { DemoBadge } from '@/components/ui/DemoBadge';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -36,7 +37,9 @@ export default async function RestaurantPage({ params }: { params: Promise<{ slu
 
       {/* Hero */}
       <section className="grid gap-6 lg:grid-cols-[1.4fr_1fr] lg:gap-10">
-        <Photo src={restaurant.cover} alt={`${restaurant.name} dining room`} aspect="aspect-[4/3] lg:aspect-[16/11]" className="rounded-[28px]" priority />
+        <Photo src={restaurant.cover} alt={`${restaurant.name} dining room`} aspect="aspect-[4/3] lg:aspect-[16/11]" className="rounded-[28px]" priority>
+          {restaurant.isDemo && <DemoBadge />}
+        </Photo>
         <div className="flex flex-col gap-6">
           <div>
             <p className="text-[11px] uppercase tracking-[0.22em] text-accentText">

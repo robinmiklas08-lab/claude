@@ -3,10 +3,12 @@ import { notFound } from 'next/navigation';
 import { DishCard } from '@/components/dish/DishCard';
 import { DishReviews } from '@/components/dish/DishReviews';
 import { DishStats } from '@/components/dish/DishStats';
+import { DemoBadge } from '@/components/ui/DemoBadge';
 import { Icon } from '@/components/ui/Icon';
 import { Photo } from '@/components/ui/Photo';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { Stars } from '@/components/ui/Stars';
+import { UnavailableLabel } from '@/components/ui/UnavailableLabel';
 import { formatCount, formatPrice } from '@/lib/format';
 import { repo } from '@/lib/repository';
 import { DishSaveButton } from '@/components/dish/DishSaveButton';
@@ -37,7 +39,10 @@ export default async function DishPage({ params }: { params: Promise<{ id: strin
       </nav>
 
       <section className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-14">
-        <Photo src={dish.image} alt={dish.name} aspect="aspect-[4/5] lg:aspect-[5/6]" className="rounded-[28px]" priority />
+        <Photo src={dish.image} alt={dish.name} aspect="aspect-[4/5] lg:aspect-[5/6]" className="rounded-[28px]" priority>
+          {dish.isAvailable === false && <UnavailableLabel />}
+          {dish.isDemo && <DemoBadge />}
+        </Photo>
         <div className="flex flex-col gap-6 lg:py-4">
           <div>
             <Link href={`/restaurant/${restaurant.slug}`} className="text-[11px] uppercase tracking-[0.22em] text-accentText hover:text-ink">

@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import { cityLine } from '@/lib/format';
+import { useAppStore } from '@/lib/store';
 import { Icon, type IconName } from '@/components/ui/Icon';
 
 export const NAV_ITEMS: { href: string; label: string; icon: IconName }[] = [
@@ -32,6 +34,7 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { cities } = useAppStore();
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -65,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-ink/5 bg-canvas/90 backdrop-blur md:hidden">
         <div className="flex h-14 items-center justify-between px-5">
           <Wordmark compact />
-          <span className="text-[10px] uppercase tracking-[0.2em] text-muted">Tallinn · Helsinki · Riga · Lisbon</span>
+          <span className="text-[10px] uppercase tracking-[0.2em] text-muted">{cityLine(cities.map((c) => c.name))}</span>
         </div>
       </header>
 
