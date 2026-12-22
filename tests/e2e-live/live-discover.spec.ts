@@ -1,11 +1,14 @@
 import dgram from 'node:dgram';
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test as base, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
+import { formatHours, formatPrice, priceLabel } from '../../lib/format';
 import { dishCards, dishNames, expectNoHorizontalOverflow, openDishes, restaurantCards, restaurantNames, resultCount, waitForApp } from '../e2e-supabase/helpers';
 
-// Read-only checks of Discover and Search on the Development project. The data can change, so nothing here depends on
-// particular restaurants: the tests check rules that must hold for any demo catalogue.
+// Read-only checks of Discover, Search and the restaurant and dish pages on the Development project.
+// The first tests check rules that must hold for any demo catalogue. The "demo seed" tests further down compare the pages
+// with supabase/seed/step3_demo_seed.sql: they fail when Development holds anything else, which is a finding to look into.
 // Saving, following and reviewing are not exercised, although today they only touch this browser's storage.
 
 const APP_HOST = '127.0.0.1';
@@ -158,6 +161,232 @@ test.describe('live: Search (read-only)', () => {
     expect(href).toMatch(/^\/dish\/[a-z0-9-]+$/);
     expect((await page.goto(href as string))?.status()).toBe(200);
   });
+});
+
+// What Development should hold, read from the seed file itself, so that no expected value is typed twice.
+interface SeedRatings { rating_seed: number; review_count_seed: number; follower_count_seed?: number }
+interface SeedHours { restaurant_id: string; weekday: number; opens: string | null; closes: string | null; is_closed: boolean }
+interface SeedRestaurant extends SeedRatings {
+  id: string; slug: string; name: string; tagline: string; description: string; cuisine: string; address_line: string; price_level: 1 | 2 | 3 | 4; tags: string[];
+}
+interface SeedDish extends SeedRatings {
+  id: string; restaurant_id: string; slug: string; name: string; description: string; menu_category: string; price: number; tags: string[]; is_available: boolean; position: number;
+}
+interface Seed { city: { name: string }; cuisines: { slug: string; name: string }[]; restaurants: SeedRestaurant[]; hours: SeedHours[]; dishes: SeedDish[] }
+
+function readSeed(): Seed {
+  const json = /\$json\$([\s\S]*?)\$json\$/.exec(fs.readFileSync('supabase/seed/step3_demo_seed.sql', 'utf8'))?.[1];
+  if (!json) throw new Error('The demo seed file holds no $json$ block.');
+  return JSON.parse(json) as Seed;
+}
+
+const SEED = readSeed();
+const PANNA_COTTA = 'demo-tide-and-timber-sea-buckthorn-panna-cotta';
+const NO_MATCH = 'zzz-nothing-matches';
+/** Monday first, as the page lists them. */
+const WEEK = [['Monday', 1], ['Tuesday', 2], ['Wednesday', 3], ['Thursday', 4], ['Friday', 5], ['Saturday', 6], ['Sunday', 0]] as const;
+const menuOf = (r: SeedRestaurant) => SEED.dishes.filter((d) => d.restaurant_id === r.id).sort((a, b) => a.position - b.position);
+const sorted = (names: string[]) => [...names].sort();
+
+const main = (page: Page) => page.getByRole('main');
+const summary = (page: Page) => main(page).locator('section').first();
+/** The large photo is the first box in the first section of a detail page. */
+const hero = (page: Page) => summary(page).locator('> div').first();
+/** A labelled value in the summary box, e.g. "Price€€€" (the label and its value are siblings). */
+const stat = (page: Page, label: string) => summary(page).getByText(label, { exact: true }).locator('..');
+
+/** The numbers of `items` that exist only in the seed columns. No page may show one of them. */
+const seedNumbers = (items: SeedRatings[]) =>
+  new Set(items.flatMap((i) => [i.rating_seed, i.review_count_seed, i.follower_count_seed]).filter((n): n is number => n !== undefined));
+
+/** Opens a detail page and fails on any script error in it. */
+async function openPage(page: Page, url: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(/React error #\d+/.exec(e.message)?.[0] ?? e.name));
+  expect((await page.goto(url))?.status()).toBe(200);
+  await waitForApp(page);
+  return errors;
+}
+
+/** Visible page: no stars, no "0.0" and none of the seed numbers standing on its own. Prices and times never match. */
+async function expectUnrated(page: Page, items: SeedRatings[]) {
+  await expect(page.locator('[aria-label^="Rated"]')).toHaveCount(0);
+  const text = await page.locator('body').innerText();
+  expect(text).not.toMatch(/(?<![\d.,:€])0\.0(?![\d.,:])/);
+  const shown = [...text.matchAll(/(?<![\w.,:€])\d+(?:\.\d+)?(?![\w.,:])/g)].map((m) => Number(m[0]));
+  expect(shown.filter((n) => seedNumbers(items).has(n)), 'seed numbers on the page').toEqual([]);
+}
+
+/**
+ * HTML and RSC payload: no seed column, and no seed number under any key but `price` (a price may equal a rating).
+ * Every rating and count must be 0, because Development has no reviews and no followers.
+ */
+async function expectNoSeedValues(request: APIRequestContext, url: string, items: SeedRatings[]) {
+  for (const [kind, headers] of [['HTML', undefined], ['RSC', { RSC: '1' }]] as const) {
+    const response = await request.get(url, { headers, maxRedirects: 0 });
+    expect(response.status(), kind).toBe(200);
+    const body = await response.text();
+    expect(/_seed\b/i.test(body), `${kind}: seed column`).toBe(false);
+    expect(/Rated \d/.test(body), `${kind}: stars`).toBe(false);
+    // "key":number, also with the quotes escaped, as they are inside the HTML.
+    const values = [...body.matchAll(/"(\w+)\\?"\s*:\s*"?(-?\d+(?:\.\d+)?)(?![\d.:\w-])/g)].map((m) => ({ key: m[1], value: Number(m[2]) }));
+    const ratings = values.filter((v) => /rating|reviewCount|followerCount/i.test(v.key));
+    // Control: the scan does see the numbers the page works with.
+    expect(ratings.some((v) => v.key === 'rating') && ratings.some((v) => v.key === 'reviewCount'), `${kind}: ratings found`).toBe(true);
+    expect(ratings.filter((v) => v.value !== 0), `${kind}: ratings and counts`).toEqual([]);
+    expect(values.filter((v) => v.key !== 'price' && seedNumbers(items).has(v.value)), `${kind}: seed numbers`).toEqual([]);
+  }
+}
+
+test.describe('live: the lists match the demo seed (read-only)', () => {
+  test('the seed file holds what this suite expects: 6 restaurants, 24 dishes, 42 opening-hours rows', () => {
+    expect([SEED.restaurants.length, SEED.dishes.length, SEED.hours.length]).toEqual([6, 24, 42]);
+    expect(SEED.dishes.filter((d) => !d.is_available).map((d) => d.slug)).toEqual([PANNA_COTTA]);
+  });
+
+  test('Discover lists exactly the seeded restaurants, all unrated', async ({ page, request }) => {
+    await page.goto('/');
+    await waitForApp(page);
+    await expect(resultCount(page)).toHaveText('6 places');
+    expect(sorted(await restaurantNames(page).allInnerTexts())).toEqual(sorted(SEED.restaurants.map((r) => r.name)));
+    await expect(restaurantCards(page).getByText('No ratings yet', { exact: true })).toHaveCount(6);
+    await expectUnrated(page, SEED.restaurants);
+    await expectNoSeedValues(request, '/', [...SEED.restaurants, ...SEED.dishes]);
+  });
+
+  test('Search finds each restaurant by its name', async ({ page }) => {
+    for (const { name } of SEED.restaurants) {
+      await page.goto(`/search?q=${encodeURIComponent(name)}`);
+      await waitForApp(page);
+      await expect(page.locator('input[type="search"]')).toHaveValue(name);
+      await expect(restaurantNames(page), name).toHaveText([name]);
+    }
+  });
+
+  test('Search lists exactly the seeded dishes, all unrated', async ({ page, request }) => {
+    await page.goto('/search?type=dishes');
+    await waitForApp(page);
+    await expect(resultCount(page)).toHaveText('24 dishes');
+    expect(sorted(await dishNames(page).allInnerTexts())).toEqual(sorted(SEED.dishes.map((d) => d.name)));
+    await expect(dishCards(page).getByText('No ratings yet', { exact: true })).toHaveCount(24);
+    await expectUnrated(page, SEED.dishes);
+    await expectNoSeedValues(request, '/search?type=dishes', [...SEED.restaurants, ...SEED.dishes]);
+  });
+
+  test('Search finds one dish by its name and marks it unavailable', async ({ page }) => {
+    const dish = SEED.dishes.find((d) => d.slug === PANNA_COTTA)!;
+    await page.goto(`/search?type=dishes&q=${encodeURIComponent(dish.name)}`);
+    await waitForApp(page);
+    await expect(dishNames(page)).toHaveText([dish.name]);
+    await expect(dishCards(page).getByText('Unavailable', { exact: true })).toHaveCount(1);
+  });
+
+  test('a search without a match shows an empty state, not an error, and clearing it brings the list back', async ({ page }) => {
+    await page.goto(`/search?q=${NO_MATCH}`);
+    await waitForApp(page);
+    await expect(page.getByText('No restaurants found', { exact: true })).toBeVisible();
+    await expect(restaurantCards(page)).toHaveCount(0);
+    await openDishes(page);
+    await expect(page.getByText('No dishes match', { exact: true })).toBeVisible();
+    await expect(dishCards(page)).toHaveCount(0);
+    await page.locator('input[type="search"]').fill('');
+    await expect(dishCards(page)).toHaveCount(SEED.dishes.length);
+  });
+});
+
+test.describe('live: restaurant pages match the demo seed (read-only)', () => {
+  for (const restaurant of SEED.restaurants) {
+    test(restaurant.name, async ({ page, request }) => {
+      const url = `/restaurant/${restaurant.slug}`;
+      const menu = menuOf(restaurant);
+      const errors = await openPage(page, url);
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(restaurant.name);
+      const cuisine = SEED.cuisines.find((c) => c.slug === restaurant.cuisine)!.name;
+      await expect(summary(page).getByText(`${cuisine} · ${SEED.city.name}`, { exact: true })).toBeVisible();
+      for (const text of [restaurant.tagline, restaurant.description, restaurant.address_line, ...restaurant.tags]) {
+        await expect(main(page).getByText(text, { exact: true }).first()).toBeVisible();
+      }
+      await expect(hero(page).getByText('Demo', { exact: true })).toBeVisible();
+      await expect(stat(page, 'Price')).toHaveText(`Price${priceLabel(restaurant.price_level)}`);
+      await expect(stat(page, 'Rating')).toHaveText('RatingNo ratings yet');
+      await expect(stat(page, 'Reviews')).toHaveText('Reviews0');
+
+      // A missing row and a closed day both read "Closed", so this proves the open days only (docs/STEP4C.md, section 5).
+      const hours = main(page).locator('aside').filter({ hasText: 'Opening hours' }).locator('li');
+      await expect(hours).toHaveText(WEEK.map(([day, weekday]) => {
+        const row = SEED.hours.find((h) => h.restaurant_id === restaurant.id && h.weekday === weekday);
+        return day + formatHours(row?.opens && row.closes ? [row.opens, row.closes] : null);
+      }));
+
+      // The menu, in the seeded order: name, price, link and labels of every dish.
+      await expect(page.getByRole('tab', { name: `Menu · ${menu.length}`, exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(dishNames(page)).toHaveText(menu.map((d) => d.name));
+      for (const [i, dish] of menu.entries()) {
+        const card = dishCards(page).nth(i);
+        await expect(dishNames(page).nth(i)).toHaveAttribute('href', `/dish/${dish.slug}`);
+        await expect(card.getByText(formatPrice(dish.price), { exact: true })).toBeVisible();
+        await expect(card.getByText('No ratings yet', { exact: true })).toBeVisible();
+        await expect(card.getByText('Demo', { exact: true })).toBeVisible();
+        await expect(card.getByText('Unavailable', { exact: true })).toHaveCount(dish.is_available ? 0 : 1);
+      }
+      await expectUnrated(page, [restaurant, ...menu]);
+
+      await page.getByRole('tab', { name: 'Reviews · 0', exact: true }).click();
+      const card = main(page).locator('aside', { hasText: 'Restaurant rating' });
+      await expect(card.getByText('No ratings yet', { exact: true })).toBeVisible();
+      await expect(card).toContainText('0 reviews on RESTO');
+      await expect(main(page).getByText('No reviews yet', { exact: true })).toBeVisible();
+      await expectUnrated(page, [restaurant, ...menu]);
+
+      await expectNoHorizontalOverflow(page);
+      await expectNoSeedValues(request, url, [restaurant, ...menu]);
+      expect(errors, 'script errors').toEqual([]);
+    });
+  }
+});
+
+test.describe('live: dish pages match the demo seed (read-only)', () => {
+  for (const dish of SEED.dishes) {
+    test(`${dish.name}${dish.is_available ? '' : ' (unavailable)'}`, async ({ page, request }) => {
+      const url = `/dish/${dish.slug}`;
+      const restaurant = SEED.restaurants.find((r) => r.id === dish.restaurant_id)!;
+      const errors = await openPage(page, url);
+
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(dish.name);
+      await expect(summary(page).getByText(dish.description, { exact: true })).toBeVisible();
+      for (const tag of dish.tags) await expect(summary(page).getByText(tag, { exact: true })).toBeVisible();
+      await expect(summary(page).getByRole('link', { name: `${restaurant.name} · ${dish.menu_category}`, exact: true })).toHaveAttribute('href', `/restaurant/${restaurant.slug}`);
+      await expect(hero(page).getByText('Demo', { exact: true })).toBeVisible();
+      await expect(hero(page).getByText('Unavailable', { exact: true })).toHaveCount(dish.is_available ? 0 : 1);
+      await expect(stat(page, 'Price')).toHaveText(`Price${formatPrice(dish.price)}`);
+      await expect(stat(page, 'Rating')).toHaveText('RatingNo ratings yet');
+      await expect(stat(page, 'Reviews')).toHaveText('Reviews0');
+      await expect(main(page).getByText('No dish reviews yet.', { exact: true })).toBeVisible();
+
+      const items = [restaurant, ...menuOf(restaurant)]; // the page also shows other dishes from the same menu
+      await expectUnrated(page, items);
+      await expectNoHorizontalOverflow(page);
+      await expectNoSeedValues(request, url, items);
+      expect(errors, 'script errors').toEqual([]);
+    });
+  }
+});
+
+test.describe('live: unknown addresses (read-only)', () => {
+  for (const [name, url] of [
+    ['restaurant', '/restaurant/demo-does-not-exist'],
+    ['dish by name', '/dish/demo-does-not-exist'],
+    ['dish by id', '/dish/00000000-0000-4000-8000-000000000000'],
+  ] as const) {
+    test(`an unknown ${name} is a 404 page, not an error`, async ({ page }) => {
+      expect((await page.goto(url))?.status()).toBe(404);
+      await waitForApp(page);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('This table is empty.');
+      await expect(main(page).getByRole('link', { name: 'Back to Discover' })).toBeVisible();
+      await expect(main(page).getByText('Demo', { exact: true })).toHaveCount(0);
+    });
+  }
 });
 
 // The lock itself, against throwaway servers on this machine. No Supabase project is involved: "lock-test" cannot be a ref.

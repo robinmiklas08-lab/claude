@@ -92,7 +92,7 @@ start. If it is allowed but the URL or key is missing, it fails instead of guess
 | Unit | `npm run test:unit` | loopback only | 208 (84 for the guard) |
 | Demo | `npm run test:e2e:build` | the app on demo data; the browser also loads Unsplash and Google Fonts | 87, and 1 skipped |
 | Stub | `npm run test:e2e:stub` | a local stand-in for Supabase with a fake key; the browser also loads Google Fonts | 217, and 1 skipped |
-| **Live** | see [section 5](#5-running-the-live-test-on-development) | **RESTO Development, read-only** | 64 |
+| **Live** | see [section 5](#5-running-the-live-test-on-development) | **RESTO Development, read-only** | 142 |
 
 - Browser suites run at 390 px and 1440 px. The skipped tests are deliberate: each applies to one size only.
 - The Demo and Stub suites need internet access for images and fonts. Offline, 8 `/feed` hydration tests (Demo) and the
@@ -193,7 +193,7 @@ node tests/e2e-live/live-guard.mjs check
 npx playwright test -c playwright.supabase-live.config.ts --list
 ```
 
-The first must print `Live guard: every environment rule passed`, the second must list 64 tests. Otherwise stop here.
+The first must print `Live guard: every environment rule passed`, the second must list 142 tests. Otherwise stop here.
 
 ### 3. The live run
 
@@ -204,7 +204,28 @@ npx playwright test -c playwright.supabase-live.config.ts
 ```
 
 It checks the environment again, reads the fingerprint, builds the app, runs the tests and removes `.next-live`. Expect a few
-minutes and `64 passed`. The rehearsal against a local stand-in sent 10 GET requests in total.
+minutes and `142 passed`. The rehearsal against a local stand-in sent about 100 requests in total, all of them GET.
+
+**What the 142 tests are** (71 tests, each at 390 px and 1440 px)
+
+| Tests | What they check |
+|---|---|
+| 7 on the lists | rules for any demo catalogue: labels, no "0.0", the same places in list and map, no key or address in the page, fallback fonts |
+| 6 on the lists against the seed | exactly the 6 restaurants and 24 dishes; search by restaurant, by dish and without a match |
+| 6 restaurant pages | name, cuisine, address, price level, texts, opening hours, and the menu with prices, order and links |
+| 24 dish pages | name, description, price, category, restaurant link; "Unavailable" on the sea buckthorn panna cotta only |
+| 3 unknown addresses | an unknown restaurant, dish name and dish id each give the 404 page |
+| 25 on the browser lock | the lock itself; these use no catalogue data |
+
+- Expected values are read from `supabase/seed/step3_demo_seed.sql`. If Development was changed on purpose since the seed, these
+  tests fail. Record it and decide what is right; do not edit the expectations just to pass.
+- **Ratings.** The lists and every detail page must say "No ratings yet" and never "0.0"; detail pages also show 0 reviews. In
+  the visible page, the HTML and the RSC payload no seed column and no seeded rating, review count or follower count may appear.
+  Every rating and count must be 0, so these tests must be revised once Development has real reviews or followers.
+- **Opening hours are proven only in part.** The page shows "Closed" both for a day marked closed and for a day whose row is
+  missing. The tests therefore prove the 38 rows with opening times, but not that the 4 rows for closed days exist. All 42 rows
+  can only be confirmed in the database, for example with `supabase/seed/step3_demo_verify_report.sql`.
+- Failing connections are not tested here. The Stub suite covers them.
 
 ### 4. Afterwards
 
@@ -225,6 +246,8 @@ git status --short                # should print nothing
 | `fingerprint read failed` | Network problem, wrong key or paused project. HTTP 401 means the key was not accepted. |
 | `shows data that is not demo data` | **Stop.** Development holds something that is not demo data. |
 | `demo city is missing`, `shows no restaurants` | The demo seed is missing or not visible. |
+| A test named after a restaurant or dish | Development differs from the seed file, or the page shows it wrongly. Record which value. |
+| `script errors` with `React error #418` | The known problem from [section 7](#7-known-problems-and-remaining-risks). Record it; it does not concern the data. |
 | `what the browser lock blocked` in a test | The app tried something the live suite forbids. Treat it as a finding. |
 | Any other failed test | Real data or RLS differs from the stand-in. Record it. |
 
