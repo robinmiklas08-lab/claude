@@ -5,13 +5,18 @@ import { readAuthState, type CookieToSet } from '@/lib/auth/session';
 
 /**
  * Refreshes the Supabase session, because a page cannot write cookies while it renders. Only for a visitor with a session
- * cookie, only on the pages that use it, and only when sign-in is switched on. Every other request passes through unchanged.
+ * cookie, only on the pages that use it, and only when sign-in is switched on. Every other request passes through unchanged,
+ * except that it cannot bring the header that this file sets when Auth does not answer.
  *
  * Keep this file even without sign-in: the build mode lock (instrumentation.ts) also runs here.
  */
 export async function middleware(request: NextRequest) {
   if (!isAuthEnabled(process.env) || !usesSession(request.nextUrl.pathname) || !request.cookies.getAll().some((c) => isSessionCookie(c.name))) {
-    return NextResponse.next();
+    if (!request.headers.has(AUTH_UNAVAILABLE_HEADER)) return NextResponse.next();
+    // After a sign-out Next.js itself asks for the next page, with the headers of the request before. A visitor can send it too.
+    const headers = new Headers(request.headers);
+    headers.delete(AUTH_UNAVAILABLE_HEADER);
+    return NextResponse.next({ request: { headers } });
   }
 
   const changed: CookieToSet[] = [];

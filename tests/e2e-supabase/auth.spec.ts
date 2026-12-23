@@ -17,6 +17,9 @@ const signedIn = async (page: Page, email: string = TESTER) => {
   await expect(account(page)).toContainText(`Signed in as ${email}`);
 };
 
+/** What a page, or the answer to an action, says about the visitor: guest, signed-in or unavailable. */
+const stateIn = (body: string) => /\\?"account\\?":\{\\?"status\\?":\\?"([a-z-]+)/.exec(body)?.[1];
+
 async function askForCode(page: Page, email: string) {
   await page.goto('/sign-in');
   await waitForApp(page);
@@ -259,6 +262,28 @@ test.describe('Auth does not answer', () => {
     });
   }
 
+  for (const [name, outage] of [['down', { mode: 'status', status: 503 }], ['connection lost', { mode: 'drop' }]] as const) {
+    test(`${name} for a moment: the page keeps to what the middleware found, and the session is kept`, async ({ page, context, auth }) => {
+      await auth.set({ alg: 'HS256' }); // Auth itself has to check such a token, so the page would get a good answer if it asked again
+      await auth.giveSession(context, 3600);
+      const before = await sessionCookies(context);
+      expect(before.length).toBeGreaterThan(0);
+      await auth.set({ ...outage, only: 'user', times: 1 });
+      expect(stateIn(await (await page.request.get(SETTINGS)).text())).toBe('unavailable');
+      expect((await auth.log()).requests).toEqual(['GET user']);
+      expect(await sessionCookies(context)).toEqual(before);
+      expect(stateIn(await (await page.request.get(SETTINGS)).text())).toBe('signed-in');
+    });
+  }
+
+  test('nobody can claim an outage from outside', async ({ page, context, auth }) => {
+    const state = async () => stateIn(await (await page.request.get(SETTINGS, { headers: { 'x-resto-auth-unavailable': '1' } })).text());
+    expect(await state()).toBe('guest');
+    expect((await auth.log()).requests).toEqual([]);
+    await auth.giveSession(context, 3600);
+    expect(await state()).toBe('signed-in');
+  });
+
   test('the catalogue never asks Auth, signed in or not', async ({ page, auth }) => {
     await signIn(page);
     await auth.set({ mode: 'slow', ms: 20_000 });
@@ -297,6 +322,30 @@ test.describe('signing out', () => {
       await account(page).getByRole('button', { name: 'Sign out' }).click();
       await expect(account(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
       expect(await sessionCookies(context)).toEqual([]);
+    });
+  }
+
+  for (const [name, outage] of [['cannot be reached', { mode: 'drop' }], ['answers 503', { mode: 'status', status: 503 }]] as const) {
+    test(`Auth ${name} for an expired session: the first answer is already the guest page`, async ({ page, context, auth }) => {
+      await signIn(page);
+      await waitForApp(page);
+      await auth.giveSession(context, -30); // the middleware has to ask Auth, and marks the request
+      await auth.set(outage);
+      const answers: string[] = [];
+      await page.route('**/profile*', async (route) => {
+        const response = await route.fetch({ maxRedirects: 0 });
+        answers.push(`${route.request().method()} ${stateIn(await response.text())}`);
+        await route.fulfill({ response });
+      });
+      await account(page).getByRole('button', { name: 'Sign out' }).click();
+      await expect(account(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
+      expect(answers[0]).toBe('POST guest');
+      expect(answers.join()).not.toContain('unavailable');
+      expect(await sessionCookies(context)).toEqual([]);
+      expect((await context.cookies()).map((c) => c.name)).toContain('resto-signed-out');
+      await page.unroute('**/profile*');
+      await page.reload();
+      await expect(account(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
     });
   }
 
